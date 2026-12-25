@@ -8,7 +8,7 @@ Build and operate a Muse Space where Muse acts as game master for a solo TaskCra
 
 - Create a fullstack Space. A static page cannot hold session state, pending GM work or the action surface this design needs.
 
-- Publish exactly the 20 actions in `references/action-spec.md`, with the same names, argument shapes, return shapes and error codes. Later GM turns and verification steps call them by name. Action-level authorization is left to the platform's sharing permissions; keep the sharing scope limited to trusted people and never put secrets in the Space database.
+- Publish exactly the 22 actions in `references/action-spec.md`, with the same names, argument shapes, return shapes and error codes. Later GM turns and verification steps call them by name. Action-level authorization is left to the platform's sharing permissions; keep the sharing scope limited to trusted people and never put secrets in the Space database.
 
 - Store the full text of `references/gm-instructions.md` (everything after the separator line) as a string constant in the server code, never in client code or the database, and include it verbatim in the GM task wake-up message every time. Do not summarize it. See the storage section in `references/build-instructions.md`.
 
@@ -23,6 +23,8 @@ Build and operate a Muse Space where Muse acts as game master for a solo TaskCra
 ## Run the GM turn
 
 - Read the current session state and log through the published actions before writing anything.
+
+- Keep the GM work status visible while a turn is pending. Update it with `setgmstatus` at each milestone (reading materials, organizing state, composing the scene, synthesizing audio segment i of n, preparing images, finishing). The status is an enum stage plus optional counts only; never put scenario file names, unintroduced NPC names, secret content or free text in it. The screen shows the stage, elapsed time since the player operation, and how long since the last update. See `references/action-spec.md` for the stage values and lifecycle.
 
 - Send one GM response as one log entry. Put narration and NPC lines in the same entry, separated by speaker names. Never split one response across entries.
 
@@ -54,16 +56,17 @@ Build and operate a Muse Space where Muse acts as game master for a solo TaskCra
 
 ## Add narration audio
 
-- Follow `references/voice-synthesis.md`, which is the canonical voice specification. The irodori-cpu executable location, command form and caption/seed values are environment-specific and are not in this package; confirm them with the environment-check procedure there and record them in the GM workspace settings file. Synthesize one MP3 per GM entry outside the browser and attach it to the entry. The browser only plays it.
+- Follow `references/voice-synthesis.md`, which is the canonical voice specification. The irodori-cpu executable location, command form and caption/seed values are environment-specific and are not in this package; confirm them with the environment-check procedure there and record them in the GM workspace settings file. When voice synthesis is enabled, synthesize one MP3 per GM entry outside the browser and attach it to the entry. The browser only plays it.
 
 - Reveal entries at the reader pace. Do not append the next entry while narration is playing. Offer continue and show-all controls, and present choices only after the last entry.
 
 - Keep the session playable with no audio at all. A missing or failed synthesis must never block display or progress.
 
 - Autoplay depends on the environment: some environments autoplay narration and some do not. Where it does not, show a narration start button. Report playback fixes as ready to check on the user's device, not as fixed, until the device confirms them.
-- Keep voice on/off (default ON on first visit) and playback speed in per-device local storage (localStorage), never as a server-shared setting, so two devices showing the session do not both autoplay. There is no voice-preference action. Use the minimal playback engine in `references/voice-synthesis.md`: one audio element outside React rendering, no unlock playback, no started-record suppression, no unplayed-count queue.
+- Keep two separate voice settings. Playback on this device (default ON on first visit) and playback speed live in per-device local storage (localStorage), never as a server-shared setting, so two devices showing the session do not both autoplay. Voice synthesis itself is a server-side setting (default ON) changed with `setvoicesynthesis` and read by the GM from `getsession.voiceSynthesisEnabled` before synthesizing; when it is OFF, the GM skips synthesis and sends the text entry immediately, and no audio is backfilled later for entries created while OFF. Use the minimal playback engine in `references/voice-synthesis.md`: one audio element outside React rendering, no unlock playback, no started-record suppression, no unplayed-count queue.
+- Switching playback OFF on a device stops current playback and immediately marks every existing entry as displayed/finished on that device, revealing the full text and the choices if present. It must never leave the player stuck waiting for narration that will not play. Switching playback back ON does not replay already-revealed entries; the next new entry plays normally.
 - Show choices after the last block is displayed, but never let block display, choice appearance or polling touch the playing audio element. Always offer a skip control (end narration / go to choices) so an unplayed last block is not a dead end.
-- Scene images inside a block must show the whole image without cropping (aspect ratio preserved, `object-fit: contain` equivalent) inside the fixed-height frame; tapping opens the fullscreen view.
+- Scene images inside a block must show the whole image without cropping (aspect ratio preserved, `object-fit: contain` equivalent) inside the fixed-height frame; tapping opens the fullscreen view. This was confirmed on a real device in rebuild test 2 (2026-12-25): block images were no longer cut off.
 - The always-visible bar carries a character-sheet button next to the image button, showing PC name, economy, condition, mental state, skills, traits, injury/illness tags, memo and participants. The GM registers and updates it with `setcharactersheet`; while skills or traits are unregistered, say so instead of inventing values.
 
 ## Verify before calling it done

@@ -1,6 +1,6 @@
 # アクション仕様
 
-スペースが公開するアクションの一覧です。GM側・プレイヤー側の操作はすべてこのアクション経由で行います。アクション名は小文字で統一します（キャメル形は使いません）。公開するアクションは本書の20件ちょうどとし、増減する場合は本書と検証チェックリストを同時に改訂します。
+スペースが公開するアクションの一覧です。GM側・プレイヤー側の操作はすべてこのアクション経由で行います。アクション名は小文字で統一します（キャメル形は使いません）。公開するアクションは本書の22件ちょうどとし、増減する場合は本書と検証チェックリストを同時に改訂します。
 
 ## 共通規約
 
@@ -38,20 +38,27 @@ LogEntry         = { id: string, seq: int, kind: "gm" | "npc" | "player" | "syst
                      speaker?: string, text: string, voiceProfile?: string,
                      hasAudio: boolean, images: { alt?: string, contentType: string }[],
                      createdAt: string }
+GmStage          = "queued" | "reading" | "organizing" | "composing"
+                 | "synthesizing" | "imaging" | "finishing"
+GmStatus         = { stage: GmStage, current: int | null, total: int | null,
+                     startedAt: string, updatedAt: string }
 ```
 
 - `Participant.mode` は、PC本人は `pc`、他の候補は `npc`（NPCで参加）／`absent`（登場しない）／`gm`（GMにおまかせ）のいずれかです。
 - `CharacterSheet.skills[].value` はレベル／補正の数値です。未登録のスキル・特徴は空配列とし、架空の値で埋めません。画面では空配列を「未登録」と表示します。
 - `LogEntry` の音声・画像の実体（base64）は `getsession` の戻り値に含めません。画面側はプラットフォームの添付配信の仕組みで取得し、`hasAudio` と `images` の有無で表示を切り替えます。
+- `GmStatus` はGMの作業状態表示専用です。段階（enum）と件数（`current`／`total`）だけを持ち、自由文の項目は持ちません。シナリオ資料のファイル名、未登場NPC名、秘匿内容を入れる場所を仕様上作らないためです。画面表示文は段階から決まります（`queued`=「GMを起動しています」、 `reading`=「資料を確認しています」、 `organizing`=「状態を整理しています」、 `composing`=「場面を作成しています」、 `synthesizing`=「音声を合成しています」、 `imaging`=「画像を準備しています」、 `finishing`=「仕上げています」）。
 
 ## GMが使うもの
 
 ### `getsession`
 - 引数：`{}`
-- 戻り値：`{ ok: true, session: SessionState | null, entries: LogEntry[], gmPending: boolean, gmRunning: boolean, handledUpTo: int, importRequest: ImportRequest | null }`
+- 戻り値：`{ ok: true, session: SessionState | null, entries: LogEntry[], gmPending: boolean, gmRunning: boolean, gmStatus: GmStatus | null, voiceSynthesisEnabled: boolean, handledUpTo: int, importRequest: ImportRequest | null }`
   - `SessionState = { scenarioId, scenarioTitle, pcName, participants: Participant[], sceneTitle?, timeLabel?, economy?, condition?, mental?, notes?, processes: ProcessState[], visibleProcesses: string[], choices: Choice[], characterSheet: CharacterSheet | null, startedAt }`
   - セッション未開始なら `session` は `null`、`entries` は空配列です。
   - `ImportRequest = { location: string, requestedAt: string }`。取込依頼が無ければ `null` です。
+  - `gmStatus` はGM対応待ちの間だけ非nullです。`startedAt` は対応待ちになったプレイヤー操作の時刻（経過時間表示の起点）、`updatedAt` は最後に段階が更新された時刻（「最終更新 ○分前」表示の起点）です。
+  - `voiceSynthesisEnabled` はサーバー側の音声合成設定です（既定 `true`）。GMは合成前に必ずこれを確認します。端末ごとの再生ON/OFFとは別物で、そちらはサーバーに保存しません（後述「音声設定の分離」）。
 - エラー：なし（未開始でもエラーにしない）。
 
 ### `appendline`
@@ -61,7 +68,7 @@ GM応答1回分を1件のエントリーとして追加します。描写とNPC�
   - `text`（必須、1〜4000字）
   - `speaker`（任意、最大40字）
   - `voiceProfile`（任意）：`"gm" | "male" | "female" | "elder" | "none"`（既定 `"gm"`）
-  - `audioBase64`（任意）：区間結合済みの読み上げMP3（base64）。ブロック内に表示・再生されます。自動再生できるかどうかは環境によります（voice-synthesis.md参照）。
+  - `audioBase64`（任意）：区間結合済みの読み上げMP3（base64）。ブロック内に表示・再生されます。自動再生できるかどうかは環境によります（voice-synthesis.md参照）。`voiceSynthesisEnabled` が `false` のときは合成自体を行わず、`audioBase64` を省略して本文だけをすぐ送ります。
   - `images`（任意、最大4枚）：各要素は `{ base64: string（必須）, alt?: string, contentType: "image/png" | "image/jpeg" | "image/webp"（必須） }`
 - 戻り値：`{ ok: true, entry: LogEntry }`
 - エラー：`no_session`（未開始）、`invalid_argument`（kind不正、text空・長すぎ、画像5枚以上、contentType不正など）。
@@ -102,7 +109,7 @@ GM応答1回分を1件のエントリーとして追加します。描写とNPC�
 
 ### `gmdone`
 GM応答の完了記録です。
-- 引数：`{ handledUpTo: int（必須） }`。この連番までのプレイヤー操作を処理済みにし、実行中フラグを下ろします。応答中に新しい操作が来ていれば、続けてGMタスクを起動します。
+- 引数：`{ handledUpTo: int（必須） }`。この連番までのプレイヤー操作を処理済みにし、実行中フラグを下ろし、`gmStatus` を `null` に戻します。応答中に新しい操作が来ていれば、続けてGMタスクを起動し、`gmStatus` は新しい対応待ちとして `stage: "queued"` から始まります（`startedAt` はその新しい操作の時刻）。
 - 戻り値：`{ ok: true, handledUpTo: int, gmPending: boolean, spawned: boolean }`（続けて起動したら `spawned: true`）
 - エラー：`invalid_argument`（負の値、現在の最大連番より大きい値）。
 
@@ -111,6 +118,15 @@ GM対応待ちの操作があればGMタスクを起動します。毎分の定�
 - 引数：`{}`
 - 戻り値：`{ ok: true, spawned: boolean, gmPending: boolean, gmRunning: boolean }`（対応待ちが無い、または既に実行中なら `spawned: false` で成功）
 - エラー：なし。
+
+### `setgmstatus`
+GMの作業状態（段階表示）を更新します。GMタスクが節目ごとに呼びます。プレイヤーに「止まっているのか進んでいるのか」を見せるためのもので、内容の予告には使いません。
+- 引数：
+  - `stage`（必須）：`GmStage` のいずれか。`queued` はサーバーが対応待ち記録時に自動で入れる段階で、GMが明示的に戻す必要はありません（渡してもエラーにはしません）。
+  - `current`、`total`（任意、対で指定）：件数の進捗（例：音声合成の区間 2/4）。`synthesizing` と `imaging` で使います。どちらか片方だけ、または `current > total`、`total < 1`、`current < 1` はエラーです。省略時は両方 `null` になります（前の件数は引き継ぎません）。
+- 戻り値：`{ ok: true, gmStatus: GmStatus }`（更新後の全体。`updatedAt` はサーバー時刻で更新され、`startedAt` は対応待ち開始時刻のまま変わりません）
+- エラー：`no_session`（未開始）、`invalid_argument`（段階不正、件数の形不正、未知の項目。自由文を渡す項目は存在しないため、`detail` や `message` のような項目は未知項目としてエラーになります）。
+- 更新の目安：資料読み開始時に `reading`、状態・シート登録時に `organizing`、本文作成前に `composing`、音声合成は区間ごとに開始前に `synthesizing`（`current` はその区間の番号）、画像添付の準備時に `imaging`、`appendline`／`setchoices` の直前に `finishing`。合成OFF（`voiceSynthesisEnabled: false`）のときは `synthesizing` を経由しません。
 
 ### `setcharactersheet`
 キャラクターシートを登録・更新します。GMがセッション開始時と変化時に呼びます。渡した項目だけが変わる部分更新で、配列項目（`skills`／`traits`／`tags`／`participants`）は渡した配列で全体を置き換えます。未登録の項目は架空の値で埋めず、画面では未登録と分かる表示にします。
@@ -163,8 +179,18 @@ GM対応待ちの操作があればGMタスクを起動します。毎分の定�
 - 戻り値：`{ ok: true, participants: Participant[], spawned: boolean }`（変更後の全員分）
 - エラー：`no_session`、`invalid_argument`（候補外の名前、PC本人の変更など）。
 
-### 音声設定（アクションは置かない）
-音声ON/OFFと再生速度（0.8〜1.5倍、既定1.10倍）は端末ごとのローカル設定（localStorage）で保持し、サーバー共有設定にはしません（複数端末で同時に表示すると両方が自動再生するため、片方を表示専用にできる必要がある）。音声設定用のアクションは置きません。初回訪問時の既定はONです。詳細は voice-synthesis.md を正とします。
+### 音声設定の分離（再生は端末別、合成はサーバー側）
+音声まわりの設定は2つに分けます。混同すると「再生OFFなのに合成に待たされる」状態になります（2026-12-25実機所見）。
+- **この端末で再生するか**：再生ON/OFF（初回訪問時の既定はON）と再生速度（0.8〜1.5倍、既定1.10倍）は端末ごとのローカル設定（localStorage）で保持し、サーバー共有設定にはしません（複数端末で同時に表示すると両方が自動再生するため、片方を表示専用にできる必要がある）。この設定用のアクションは置きません。再生OFFへ切り替えたら、その端末では再生を止め、既存の未表示・未再生ブロックをすべて表示済み（聞き終わり扱い）にして全文と選択肢を即座に表示します（詳細は voice-synthesis.md）。
+- **音声合成自体を行うか**：サーバー側設定 `voiceSynthesisEnabled`（既定 `true`）で持ち、GMが `getsession` で参照します。変更は次の `setvoicesynthesis` で行います。セッションのリセットでは変わらず、スペース単位で保持します。
+
+### `setvoicesynthesis`
+音声合成自体のON/OFF（サーバー側設定）を変更します。画面の「音声合成」スイッチから呼ばれます。端末ごとの再生ON/OFFとは独立です。
+- 引数：`{ enabled: boolean（必須） }`
+- 戻り値：`{ ok: true, voiceSynthesisEnabled: boolean }`（変更後の値）
+- エラー：`invalid_argument`（booleanでない、未知の項目）。
+- 効き方：GMは応答作成のたび、合成に入る直前に `getsession.voiceSynthesisEnabled` を確認します。`false` なら合成を省き、`audioBase64` 無しで本文だけをすぐ `appendline` します。応答作成の途中で切り替えられた場合は、合成開始前の確認結果に従います（合成を始めた後にOFFになっても、その1ブロック分は最後まで作って添付して構いません）。
+- 後付け合成はしません。合成OFFの間に作られたブロックは音声なしのままで、後からONに戻しても過去ブロックへ音声は付きません（画面では音声なしとして扱い、再生ボタンも出しません）。ONに戻した後の新しいブロックから合成が再開します。
 
 ### `requestscenarioimport`
 シナリオ取込依頼を保存してMuse（ミューズ）を自動起動します。起動メッセージのテンプレートは scenario-import.md にあります。
@@ -197,7 +223,7 @@ GM対応待ちの操作があればGMタスクを起動します。毎分の定�
 
 ## GM自動応答の仕組み
 - プレイヤー操作（開始・選択肢・自由宣言・参加希望の変更）は「GM対応待ち」として記録され、その場でGMタスクが起動します。取りこぼし対策として毎分の定期チェック（`gmtick` を呼ぶcron）も併用します。cronの命名と名前衝突の扱いは build-instructions.md にあります。
-- GMタスクは `getsession` で状態とログを読み、シナリオ資料を読んで、`appendline`／`setstate`／`setchoices`／`rolldice` で応答し、最後に `gmdone` で処理済みを記録します。GM指示文の保存先と渡し方は build-instructions.md、指示文の全文は gm-instructions.md にあります。
+- GMタスクは `getsession` で状態とログを読み、シナリオ資料を読んで、`appendline`／`setstate`／`setchoices`／`rolldice` で応答し、最後に `gmdone` で処理済みを記録します。作業の節目ごとに `setgmstatus` で段階を更新し、合成前には `voiceSynthesisEnabled` を確認します。GM指示文の保存先と渡し方は build-instructions.md、指示文の全文は gm-instructions.md にあります。
 - 二重応答防止：処理済みカーソルと実行中フラグ。GM応答中に来た操作は、完了後に次のGMタスクが拾います。タスクが落ちたら一定時間後に再起動し、すでに応答が入っていれば重ねて書かないでください。
-- 対応待ちの間は画面に「GMが考え中です…」を表示し、選択肢を無効化します。
+- 対応待ちの間は画面にGM作業状態を表示し、選択肢を無効化します。表示は段階文（例：「音声を合成しています（2/4区間）」）＋経過時間（`startedAt` から）で、段階の更新が止まっている場合は「最終更新 ○分前」（`updatedAt` から）も添えます。プレイヤー操作を記録した時点でサーバーが `gmStatus` を `stage: "queued"` で作るため、GMタスク起動前でも表示が始まります。
 - 秘匿はスペースのDBに入れません。GMが見せてよい行だけを送ります。

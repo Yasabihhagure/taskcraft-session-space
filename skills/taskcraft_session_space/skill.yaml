@@ -3,4 +3,4 @@ title: "TaskCraft Session Space"
 description: "Build and operate a Muse Space where Muse acts as game master for a solo TaskCraft basic-rules TRPG session, with log, choices, dice, process panels and optional narration."
 category: "Creation"
 include_in_prompt: false
-version: "0.5.4"
+version: "0.5.5"

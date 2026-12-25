@@ -167,14 +167,14 @@ GM対応待ちの操作があればGMタスクを起動します。毎分の定�
 音声ON/OFFと再生速度（0.8〜1.5倍、既定1.10倍）は端末ごとのローカル設定（localStorage）で保持し、サーバー共有設定にはしません（複数端末で同時に表示すると両方が自動再生するため、片方を表示専用にできる必要がある）。音声設定用のアクションは置きません。初回訪問時の既定はONです。詳細は voice-synthesis.md を正とします。
 
 ### `requestscenarioimport`
-シナリオ取込依頼を保存してClaudeを自動起動します。起動メッセージのテンプレートは scenario-import.md にあります。
-- 引数：`{ location?: string }`。保存場所（Driveのフォルダ名・zip名・URL）。空欄・省略可で、その場合はClaudeが会話で聞きます。
+シナリオ取込依頼を保存してMuse（ミューズ）を自動起動します。起動メッセージのテンプレートは scenario-import.md にあります。
+- 引数：`{ location?: string }`。保存場所（Driveのフォルダ名・zip名・URL）。空欄・省略可で、その場合はミューズが会話で聞きます。
 - 二重依頼の扱い：依頼中に再度呼ばれたら、新しい依頼で上書きします（最新の依頼だけが残り、`requestedAt` が更新されます）。タスクは再度起動しますが、取込側は依頼内容が前回と同じなら二重登録しないよう、registryと `listscenarios` を確認してから進めます。
 - 戻り値：`{ ok: true, importRequest: ImportRequest, spawned: boolean }`
 - エラー：`invalid_argument`（locationが文字列でない、長すぎる場合）。
 
 ### `cancelscenarioimport`
-シナリオ取込依頼を取り消します。取込完了時にもClaudeが呼んで依頼表示を消します。
+シナリオ取込依頼を取り消します。取込完了時にもミューズが呼んで依頼表示を消します。
 - 引数：`{}`
 - 戻り値：`{ ok: true, cancelled: boolean }`（依頼が無ければ `cancelled: false` で成功）
 - エラー：なし。

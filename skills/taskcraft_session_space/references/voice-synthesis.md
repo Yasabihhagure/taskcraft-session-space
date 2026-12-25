@@ -24,7 +24,7 @@ irodori-cpu（Irodori-TTS v5）の実行ファイルの場所とコマンド形�
 
 1. まず、その環境のスキル／コネクタ文書にirodori-cpuやIrodori-TTSの手順が無いか探します（`muse.skill_search` / `muse.connector_search`）。文書があればその手順を正とします。
 2. 文書が無ければ、実行ファイル候補を探します。例：`command -v irodori-cpu`、作業場所配下の `tools/` など自分が管理する置き場の確認。見つけた候補は、まず `--help`（または同等のヘルプ表示）で使い方を確認します。ヘルプで確認できないオプションを推測で付けないでください。
-3. ヘルプから、次を確定させます：テキストの渡し方（引数／ファイル／標準入力）、captionとseedの指定方法、出力形式と出力先、decoderの選択肢。Fast Decoder（24kHz、`--codec-decoder fast-24k`）は、ヘルプにその選択肢がある場合の試聴・大量生成の既定です。最終版を従来decoder（48kHz）で作り直す運用でも構いません。
+3. ヘルプから、次を確定させます：テキストの渡し方（引数／ファイル／標準入力）、captionとseedの指定方法（captionはirodori-cpuの `--instructions` に対応します）、出力形式と出力先、decoderの選択肢。Fast Decoder（24kHz、`--codec-decoder fast-24k`）は、ヘルプにその選択肢がある場合の試聴・大量生成の既定です。最終版を従来decoder（48kHz）で作り直す運用でも構いません。
 4. コマンドの型はプレースホルダで記録します。例（実際のオプション名はヘルプで置き換えること）：
 
 ```text

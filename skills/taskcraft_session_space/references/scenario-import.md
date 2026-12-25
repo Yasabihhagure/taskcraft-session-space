@@ -28,7 +28,7 @@ images/            表紙と場面イラスト（png / jpg / webp）
 ```
 
 - `manifest.json` の目録項目（id・title・maxPlayers・meta・blurb・pcs・processes）は
-  スペースの `addscenario` にそのまま渡せる形にします。idは1〜64文字で、空白・スラッシュ・バックスラッシュ・制御文字を含まず、`"."` や `".."` でないことが必要です（action-spec.mdの `addscenario` 参照）。テスト用に接尾辞を付ける場合も同じ文字規則を守ります。
+  スペースの `addscenario` に渡せる形にします。ただし実際のmanifestには format・version・author・license・rules・cover（パス）・files 等の余分な項目や、processes内の progress / quality が含まれることがあります。`addscenario` は追加項目を受け付けないため、登録時は目録項目だけを選んで渡し、表紙はパスから `coverBase64` と `coverContentType` の対へ変換してください。idは1〜64文字で、空白・スラッシュ・バックスラッシュ・制御文字を含まず、`"."` や `".."` でないことが必要です（action-spec.mdの `addscenario` 参照）。テスト用に接尾辞を付ける場合も同じ文字規則を守ります。
 - `manifest.json` が無いアーカイブも受け付けます。その場合は `meta_index.md`・
   `README.md`・シナリオ本文から目録項目を推定し、登録前に推定結果をユーザーへ
   示して確認を取ります。推定を黙って登録しません。

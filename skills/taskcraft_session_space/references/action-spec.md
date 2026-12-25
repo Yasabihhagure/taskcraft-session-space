@@ -7,11 +7,14 @@
 - 引数はすべてJSONオブジェクト1個で渡します。引数が無いアクションは空オブジェクト `{}` を渡します。
 - 文字列の必須項目は、空白だけの値も不正として扱います。数値は有限の数だけを受け付け、整数項目に小数が来たらエラーにします。
 - 成功時の戻り値は各アクションの「戻り値」に書いた形のオブジェクトです。`ok: true` を必ず含めます。
-- 失敗時は状態を変更せず、次の形でエラーを返します（プラットフォームが例外として伝える場合も、コードとメッセージはこの内容に合わせます）。
+- 失敗は次の2経路で伝わります。呼び出し側は両経路を処理してください。どちらの経路でも、失敗時に状態は変更されません。
+  1. **意味的エラー**（重複id、セッション未開始、対象なし、現在の状態と両立しない等）は、戻り値として次の形で返します。
 
 ```json
 { "ok": false, "error": { "code": "invalid_argument", "message": "理由を人が読める形で" } }
 ```
+
+  2. **スキーマ段階のエラー**（未知の項目、型不正、必須項目の欠落など、引数の形そのものが不正な場合）は、プラットフォームが例外として伝える場合があります。その場合は例外メッセージの先頭に `invalid_argument` を付け、続けて理由を人が読める形で書きます（例：`invalid_argument: unknown field "detail"`）。例外として伝えられない環境では、上記1の形で `code: "invalid_argument"` を返してください。
 
 - エラーコードは次を使います。`invalid_argument`（引数の形・範囲が不正）、`not_found`（対象のシナリオ／エントリーが無い）、`duplicate_id`（シナリオidの重複）、`no_session`（セッション未開始なのにセッション操作をした）、`conflict`（進行中セッションなど現在の状態と両立しない）。
 - 未知の項目は無視せず `invalid_argument` にします。打ち間違いを黙って捨てると、GM側が「更新できた」と誤解するためです。
@@ -27,7 +30,8 @@ ProcessState     = { name: string, progress: int>=0, max: int>=1,
                      quality?: int>=0, qualityLabel?: string, qualityMax?: int>=0 }
 Scenario         = { id: string, title: string, maxPlayers: int>=1, meta?: string,
                      blurb?: string, pcs: PcCandidate[], processes: ProcessTemplate[],
-                     hasCover: boolean, createdAt: string, updatedAt: string }
+                     hasCover: boolean, coverUrl?: string | null,
+                     createdAt: string, updatedAt: string }
 Participant      = { name: string, mode: "pc" | "npc" | "absent" | "gm" }
 Choice           = { label: string, note?: string }
 CharacterSheet   = { pcName: string, economy?: string, condition?: string, mental?: string,
@@ -36,7 +40,8 @@ CharacterSheet   = { pcName: string, economy?: string, condition?: string, menta
                      tags: string[], memo?: string, participants: Participant[] }
 LogEntry         = { id: string, seq: int, kind: "gm" | "npc" | "player" | "system" | "dice",
                      speaker?: string, text: string, voiceProfile?: string,
-                     hasAudio: boolean, images: { alt?: string, contentType: string }[],
+                     hasAudio: boolean, audioUrl?: string | null,
+                     images: { alt?: string, contentType: string, url?: string | null }[],
                      createdAt: string }
 GmStage          = "queued" | "reading" | "organizing" | "composing"
                  | "synthesizing" | "imaging" | "finishing"
@@ -46,7 +51,7 @@ GmStatus         = { stage: GmStage, current: int | null, total: int | null,
 
 - `Participant.mode` は、PC本人は `pc`、他の候補は `npc`（NPCで参加）／`absent`（登場しない）／`gm`（GMにおまかせ）のいずれかです。
 - `CharacterSheet.skills[].value` はレベル／補正の数値です。未登録のスキル・特徴は空配列とし、架空の値で埋めません。画面では空配列を「未登録」と表示します。
-- `LogEntry` の音声・画像の実体（base64）は `getsession` の戻り値に含めません。画面側はプラットフォームの添付配信の仕組みで取得し、`hasAudio` と `images` の有無で表示を切り替えます。
+- 添付実体の受け渡し：表紙・音声・画像の実体（base64）は、どのアクションの戻り値にも含めません。代わりに、プラットフォームの添付配信URLを追加フィールドで返します。`Scenario.coverUrl`（表紙）、`LogEntry.audioUrl`（読み上げ音声）、`LogEntry.images[]` 各要素の `url`（場面画像）です。添付が無い場合は、そのフィールドを省略するか `null` にするか、どちらでも構いません。消費側（画面・GM）は省略と `null` の両方を「添付無し」として扱ってください。有無の判定用に `hasCover`／`hasAudio` も残します（URLの有無と一致させること）。
 - `GmStatus` はGMの作業状態表示専用です。段階（enum）と件数（`current`／`total`）だけを持ち、自由文の項目は持ちません。シナリオ資料のファイル名、未登場NPC名、秘匿内容を入れる場所を仕様上作らないためです。画面表示文は段階から決まります（`queued`=「GMを起動しています」、 `reading`=「資料を確認しています」、 `organizing`=「状態を整理しています」、 `composing`=「場面を作成しています」、 `synthesizing`=「音声を合成しています」、 `imaging`=「画像を準備しています」、 `finishing`=「仕上げています」）。
 
 ## GMが使うもの
@@ -86,11 +91,12 @@ GM応答1回分を1件のエントリーとして追加します。描写とNPC�
 - エラー：`no_session`、`invalid_argument`（9件以上、label空など）。
 
 ### `setstate`
-状態の部分更新です。渡した項目だけが変わり、省略した項目は現状維持です。項目に `null` を渡すとその項目を未設定に戻します（`processes` と `visibleProcesses` は `null` 不可、空配列で空にします）。
+状態の部分更新です。渡した項目だけが変わり、省略した項目は現状維持です。項目に `null` を渡すとその項目を未設定に戻します（`processes` と `visibleProcesses` は `null` 不可、空配列で空にします）。例外として `pcName: null` は未設定に戻さず現状維持とします（PC名は必須のため）。`pcName` に文字列を渡す場合は空白のみの値を不正とします。その他の任意文字列項目（`sceneTitle` 等）は `null` で未設定に戻ります。
 - 引数（すべて任意、最低1項目）：
   - `sceneTitle`、`timeLabel`、`pcName`、`economy`、`condition`、`mental`、`notes`：文字列または `null`
   - `processes`：`ProcessState[]`
-  - `visibleProcesses`：表示する工程名の文字列配列。現在の場面に関係するものだけを指定します（ネタバレ防止）。`processes` に無い名前が含まれていたらエラーにします。
+  - `visibleProcesses`：表示する工程名の文字列配列。現在の場面に関係するものだけを指定します（ネタバレ防止）。`processes` に無い名前が含まれていたら `invalid_argument` エラーにし、状態は変更しません。
+- `processes` の差し替えと `visibleProcesses` の整合：`processes` を差し替えた結果、既存の `visibleProcesses` に新しい `processes` に存在しない工程名が残る場合は、`invalid_argument` エラーで状態不変とします。`processes` と `visibleProcesses` を同じ呼び出しで渡した場合は、更新後の組み合わせで検証します（両方を整合させて渡せば通ります）。
 - 戻り値：`{ ok: true, session: SessionState }`（更新後の全体）
 - エラー：`no_session`、`invalid_argument`（未知の項目、工程名の不一致など）。
 
@@ -99,9 +105,9 @@ GM応答1回分を1件のエントリーとして追加します。描写とNPC�
 - 引数：
   - `label`（必須、1〜200字）：判定の名前
   - `actor`（任意）：判定する人物名
-  - `difficulty`（任意、既定8）：難易度の目安は易しい6／標準8／難しい10／極めて難しい12
-  - `skill`、`support`、`trait`、`stateMod`、`situation`（任意、既定0）：各補正。整数で、負の値も可
-  - `byPlayer`（任意、既定false）：プレイヤーの操作として記録するか
+  - `difficulty`（任意、既定8、1〜30の整数）：難易度の目安は易しい6／標準8／難しい10／極めて難しい12。範囲外・小数は `invalid_argument` エラーです。
+  - `skill`、`support`、`trait`、`stateMod`、`situation`（任意、既定0、各-99〜99の整数）：各補正。負の値も可。範囲外・小数は `invalid_argument` エラーです。
+  - `byPlayer`（任意、既定false）：プレイヤーの操作として記録するか。`true` の場合はプレイヤー操作としてログに記録するだけで、GM対応待ちは作らず、GMタスクも起動せず、現在の選択肢も消しません。
 - 戻り値：`{ ok: true, entry: LogEntry, dice: [int, int], natural: int, modifier: int, total: int, difficulty: int, outcome: "大成功" | "成功" | "失敗" | "大失敗" }`
   - `natural` は出目の合計（補正前）、`modifier` は補正の合計、`total = natural + modifier` です。
 - 判定の優先順位（出目優先）：補正前の出目が12なら、補正後が2以下でも大成功です。補正前の出目が2なら、補正後が12以上でも大失敗です。出目が2でも12でもない場合だけ、補正後12以上で大成功、補正後2以下で大失敗、それ以外は難易度との比較（`total >= difficulty` で成功）で決めます。難易度比較より大成功・大失敗が優先します。
@@ -109,7 +115,7 @@ GM応答1回分を1件のエントリーとして追加します。描写とNPC�
 
 ### `gmdone`
 GM応答の完了記録です。
-- 引数：`{ handledUpTo: int（必須） }`。この連番までのプレイヤー操作を処理済みにし、実行中フラグを下ろし、`gmStatus` を `null` に戻します。応答中に新しい操作が来ていれば、続けてGMタスクを起動し、`gmStatus` は新しい対応待ちとして `stage: "queued"` から始まります（`startedAt` はその新しい操作の時刻）。
+- 引数：`{ handledUpTo: int（必須） }`。この連番までのプレイヤー操作を処理済みにし、実行中フラグを下ろし、`gmStatus` を `null` に戻します。処理済みカーソルは単調増加です。現在値より小さい `handledUpTo` を渡してもカーソルは巻き戻らず、戻り値の `handledUpTo` は実際の現在値を返します（エラーにはしません）。応答中に新しい操作が来ていれば、続けてGMタスクを起動し、`gmStatus` は新しい対応待ちとして `stage: "queued"` から始まります（`startedAt` はその新しい操作の時刻）。
 - 戻り値：`{ ok: true, handledUpTo: int, gmPending: boolean, spawned: boolean }`（続けて起動したら `spawned: true`）
 - エラー：`invalid_argument`（負の値、現在の最大連番より大きい値）。
 
@@ -124,7 +130,8 @@ GMの作業状態（段階表示）を更新します。GMタスクが節目ご�
 - 引数：
   - `stage`（必須）：`GmStage` のいずれか。`queued` はサーバーが対応待ち記録時に自動で入れる段階で、GMが明示的に戻す必要はありません（渡してもエラーにはしません）。
   - `current`、`total`（任意、対で指定）：件数の進捗（例：音声合成の区間 2/4）。`synthesizing` と `imaging` で使います。どちらか片方だけ、または `current > total`、`total < 1`、`current < 1` はエラーです。省略時は両方 `null` になります（前の件数は引き継ぎません）。
-- 戻り値：`{ ok: true, gmStatus: GmStatus }`（更新後の全体。`updatedAt` はサーバー時刻で更新され、`startedAt` は対応待ち開始時刻のまま変わりません）
+- 戻り値：`{ ok: true, gmStatus: GmStatus }`（更新後の全体。`updatedAt` はサーバー時刻で更新されます。既に作業状態がある場合は `startedAt` を保持し、変えません）
+- `startedAt` の決め方：作業状態がまだ無いときに呼ばれた場合（GM対応待ちでないときに呼ばれた場合を含む）は、対応待ち操作があればその最古の操作時刻を、無ければ現在時刻を `startedAt` として作業状態を作ります。
 - エラー：`no_session`（未開始）、`invalid_argument`（段階不正、件数の形不正、未知の項目。自由文を渡す項目は存在しないため、`detail` や `message` のような項目は未知項目としてエラーになります）。
 - 更新の目安：資料読み開始時に `reading`、状態・シート登録時に `organizing`、本文作成前に `composing`、音声合成は区間ごとに開始前に `synthesizing`（`current` はその区間の番号）、画像添付の準備時に `imaging`、`appendline`／`setchoices` の直前に `finishing`。合成OFF（`voiceSynthesisEnabled: false`）のときは `synthesizing` を経由しません。
 
@@ -143,11 +150,11 @@ GMの作業状態（段階表示）を更新します。GMタスクが節目ご�
 
 ### `listscenarios`
 - 引数：`{}`
-- 戻り値：`{ ok: true, scenarios: Scenario[] }`（取込・追加分のみ。組み込みは無く、0件なら空配列。表紙画像の実体は含めず `hasCover` で有無を示します）
+- 戻り値：`{ ok: true, scenarios: Scenario[] }`（取込・追加分のみ。組み込みは無く、0件なら空配列。表紙画像の実体（base64）は含めず、`hasCover` で有無を示し、表紙がある場合は `coverUrl` に配信URLを入れます。無い場合は `coverUrl` の省略または `null`）
 - エラー：なし。
 
 ### `startsession`
-シナリオとPCを選んで開始します。ログを空にし、工程テンプレートと初期状態をセットし、GM対応待ちとしてGMタスクを即時起動します。進行中セッションがある場合の確認ダイアログは画面側の責務で、このアクション自体は常に上書き開始します。
+シナリオとPCを選んで開始します。ログを空にし、工程テンプレートと初期状態をセットし、GM対応待ちとしてGMタスクを即時起動します。進行中セッションがある場合の開始確認は画面側の責務で、別シナリオの開始でも、同じシナリオの再開始でも、確認ダイアログを出します。このアクション自体は確認なしに常に上書き開始します。
 - 引数：
   - `scenarioId`（必須）：登録済みシナリオのid
   - `pcName`（必須）：PC候補の名前。シナリオの `pcs` に無い名前はエラーにします。
@@ -208,11 +215,11 @@ GMの作業状態（段階表示）を更新します。GMタスクが節目ご�
 ### `addscenario` / `updatescenario` / `deletescenario`
 シナリオ目録の追加・編集・削除です。登録済みはすべて編集・削除できます。本文・秘匿はここに入れません。
 - `addscenario` 引数：
-  - `id`（任意）：manifestのidをそのまま指定できます。省略時は自動採番します。既存idと重複したら `duplicate_id` エラーです（上書きは `updatescenario`、併存は別id）。
+  - `id`（任意）：manifestのidをそのまま指定できます。1〜64文字で、空白・スラッシュ・バックスラッシュ・制御文字を含まず、`"."` や `".."` でないことが必要です（満たさない場合は `invalid_argument`）。省略時は自動採番します。自動採番の形式自体は保証しませんが、採番されたidは同じ文字規則を満たし、既存idと衝突しません。呼び出し側は戻り値の `scenario.id` を正として使ってください。既存idと重複したら `duplicate_id` エラーです（上書きは `updatescenario`、併存は別id）。
   - `title`（必須）、`maxPlayers`（必須、1以上の整数）、`meta`（任意）、`blurb`（任意）
   - `pcs`（必須、1件以上）：`PcCandidate[]`
   - `processes`（必須）：`ProcessTemplate[]`（空配列可）
-  - `coverBase64` と `coverContentType`（任意、対で指定）：表紙画像。`coverBase64` を渡す場合は `coverContentType`（`"image/png" | "image/jpeg" | "image/webp"`）も必須で、片方だけではエラーにします。どちらも省略すれば表紙なしです。
+  - `coverBase64` と `coverContentType`（任意、対で指定）：表紙画像。`coverBase64` を渡す場合は `coverContentType`（`"image/png" | "image/jpeg" | "image/webp"`）も必須で、片方だけではエラーにします。どちらも省略すれば表紙なしです。`coverBase64: null` 単独は対指定違反として `invalid_argument` エラーにします（表紙取り外しの `null` は `updatescenario` 専用です）。
   - 戻り値：`{ ok: true, scenario: Scenario }`
 - `updatescenario` 引数：`{ id: string（必須）, title?, maxPlayers?, meta?, blurb?, pcs?, processes?, coverBase64?, coverContentType? }`。渡した項目だけが変わります。表紙は、`coverBase64` と `coverContentType` の対で渡せば差し替え、両方省略すれば現状維持、`coverBase64: null`（このとき `coverContentType` は省略）で表紙を外します。
   - 戻り値：`{ ok: true, scenario: Scenario }`
@@ -224,6 +231,7 @@ GMの作業状態（段階表示）を更新します。GMタスクが節目ご�
 ## GM自動応答の仕組み
 - プレイヤー操作（開始・選択肢・自由宣言・参加希望の変更）は「GM対応待ち」として記録され、その場でGMタスクが起動します。取りこぼし対策として毎分の定期チェック（`gmtick` を呼ぶcron）も併用します。cronの命名と名前衝突の扱いは build-instructions.md にあります。
 - GMタスクは `getsession` で状態とログを読み、シナリオ資料を読んで、`appendline`／`setstate`／`setchoices`／`rolldice` で応答し、最後に `gmdone` で処理済みを記録します。作業の節目ごとに `setgmstatus` で段階を更新し、合成前には `voiceSynthesisEnabled` を確認します。GM指示文の保存先と渡し方は build-instructions.md、指示文の全文は gm-instructions.md にあります。
-- 二重応答防止：処理済みカーソルと実行中フラグ。GM応答中に来た操作は、完了後に次のGMタスクが拾います。タスクが落ちたら一定時間後に再起動し、すでに応答が入っていれば重ねて書かないでください。
+- 二重応答防止：処理済みカーソルと実行中フラグ。GM応答中に来た操作は、完了後に次のGMタスクが拾います。実行中フラグは10分で陳腐化し、再取得可能になります。タスクが落ちた場合は、10分後に毎分tickがGMタスクを再起動できます。すでに応答が入っていれば重ねて書かないでください。
+- タスク起動時の完了条件：GMタスクを起動するときは `gmdone` を、取込タスクを起動するときは `cancelscenarioimport` を完了条件として付けます（プラットフォームの `expectsAction` 等、相当する仕組みを使います）。資料不足で進行を止める場合もGMは最後に `gmdone` を呼びます。取込が失敗・中止した場合も、理由を報告したうえで `cancelscenarioimport` を呼んで依頼表示を消します。
 - 対応待ちの間は画面にGM作業状態を表示し、選択肢を無効化します。表示は段階文（例：「音声を合成しています（2/4区間）」）＋経過時間（`startedAt` から）で、段階の更新が止まっている場合は「最終更新 ○分前」（`updatedAt` から）も添えます。プレイヤー操作を記録した時点でサーバーが `gmStatus` を `stage: "queued"` で作るため、GMタスク起動前でも表示が始まります。
 - 秘匿はスペースのDBに入れません。GMが見せてよい行だけを送ります。

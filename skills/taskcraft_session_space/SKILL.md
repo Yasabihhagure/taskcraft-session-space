@@ -16,7 +16,7 @@ Build and operate a Muse Space where Muse acts as game master for a solo TaskCra
 
 - The scenario selection screen needs a tile/list view toggle for when scenarios multiply, search and a scenario count, edit and delete controls (delete with confirmation) for every registered scenario, and visible guidance telling the user to connect Google Drive, tell Muse the folder, and ask Muse to add the scenario. An empty catalogue shows that guidance as the main content. The edit dialog covers title, player cap, meta, blurb, PC candidates, process template and cover replacement/removal; the id is not editable. Follow the visual specification in `references/build-instructions.md` for colors, layout, spacing and type sizes.
 
-- Wire player operations (start, choice tap, free declaration, participation change) to record a GM-pending flag and spawn a GM task immediately. A free declaration clears the current choices, like a choice tap does. Add a one-minute periodic tick as a safety net, with an atomic running flag so the GM never answers twice. Name the tick cron `taskcraft-gm-tick` by default; if that name belongs to another Space, do not overwrite or delete it, and use a distinguishable name such as `taskcraft-gm-tick-test2` instead.
+- Wire player operations (start, choice tap, free declaration, participation change) to record a GM-pending flag and spawn a GM task immediately. A free declaration clears the current choices, like a choice tap does. Add a one-minute periodic tick as a safety net, with an atomic running flag so the GM never answers twice. Name the tick cron `taskcraft-gm-tick` by default; if that name belongs to another Space, do not overwrite or delete it, and use a distinguishable name such as `taskcraft-gm-tick-test2` instead. If the user or the build request explicitly specifies a distinguishable name, use that name even when there is no collision, and state it in the build report. When spawning tasks, attach a completion condition: `gmdone` for GM tasks and `cancelscenarioimport` for import tasks (the platform's `expectsAction` or equivalent).
 
 - Snapshot session state and the log before every later edit, and read them back after the edit. Edits have reset live sessions before.
 
@@ -56,9 +56,9 @@ Build and operate a Muse Space where Muse acts as game master for a solo TaskCra
 
 ## Add narration audio
 
-- Follow `references/voice-synthesis.md`, which is the canonical voice specification. The irodori-cpu executable location, command form and caption/seed values are environment-specific and are not in this package; confirm them with the environment-check procedure there and record them in the GM workspace settings file. When voice synthesis is enabled, synthesize one MP3 per GM entry outside the browser and attach it to the entry. The browser only plays it.
+- Follow `references/voice-synthesis.md`, which is the canonical voice specification. The irodori-cpu executable location, command form and caption/seed values are environment-specific and are not in this package; confirm them with the environment-check procedure there and record them in the GM workspace settings file. Do this at build time when the environment is accessible; if reference restrictions or a missing install prevent it, state "unconfirmed — to be done before first synthesis" in the build report and defer it (it is not a build completion condition), but always finish the check and recording before the first synthesis, and proceed without audio if it still cannot be confirmed. When voice synthesis is enabled, synthesize one MP3 per GM entry outside the browser and attach it to the entry. The browser only plays it.
 
-- Reveal entries at the reader pace. Do not append the next entry while narration is playing. Offer continue and show-all controls, and present choices only after the last entry.
+- Reveal entries at the reader pace. The current block (playing, or waiting to start) shows its full text; the next block and the choices are revealed when the current block finishes, or via continue / show-all / switching playback OFF. Present choices only after the last block is revealed and treated as finished. Do not append the next entry while narration is playing.
 
 - Keep the session playable with no audio at all. A missing or failed synthesis must never block display or progress.
 
@@ -71,7 +71,7 @@ Build and operate a Muse Space where Muse acts as game master for a solo TaskCra
 
 ## Verify before calling it done
 
-- Work through `references/verification-checklist.md`, keeping its sandbox/device split: sandbox checks cover screens, action shapes and catalogue operations, but the GM auto-response itself cannot be verified in the sandbox (the wake-up targets the real Space and is write-guarded), so scene-0 response, GM behavior and real MP3 autoplay need a registered scenario and the user's device.
+- Work through `references/verification-checklist.md`, keeping its sandbox/device split: sandbox checks cover screens, action shapes and catalogue operations. A GM task may also actually run in the sandbox (stage updates, a system line, `gmdone` — observed in rebuild test 3), but that is no substitute for a real scenario's scene-0 response or device confirmation, so scene-0 response, GM behavior and real MP3 autoplay still need a registered scenario and the user's device. After sandbox verification, read back the production initial state (0 scenarios, 0 log entries, etc.) and confirm it is unpolluted.
 
 - Separate sandbox proof from device proof in the report. Name what only the user's phone or desktop browser can confirm.
 

@@ -28,7 +28,7 @@ images/            表紙と場面イラスト（png / jpg / webp）
 ```
 
 - `manifest.json` の目録項目（id・title・maxPlayers・meta・blurb・pcs・processes）は
-  スペースの `addscenario` にそのまま渡せる形にします。
+  スペースの `addscenario` にそのまま渡せる形にします。idは1〜64文字で、空白・スラッシュ・バックスラッシュ・制御文字を含まず、`"."` や `".."` でないことが必要です（action-spec.mdの `addscenario` 参照）。テスト用に接尾辞を付ける場合も同じ文字規則を守ります。
 - `manifest.json` が無いアーカイブも受け付けます。その場合は `meta_index.md`・
   `README.md`・シナリオ本文から目録項目を推定し、登録前に推定結果をユーザーへ
   示して確認を取ります。推定を黙って登録しません。
@@ -95,6 +95,7 @@ images/            表紙と場面イラスト（png / jpg / webp）
 ```
 
 - 二重依頼の扱い：依頼中に再度 `requestscenarioimport` が呼ばれたら依頼は新しい内容で上書きされ、タスクも再度起動します（action-spec.md参照）。取込側は、開始時にregistryと `listscenarios` を確認し、同じアーカイブが登録済みなら二重登録せず「登録済み」と報告して依頼表示を消します。
+- 取込タスクを起動するときは、`cancelscenarioimport` を完了条件として付けます（プラットフォームの `expectsAction` 等、相当する仕組みを使います）。取込が失敗・中止した場合も、理由を報告したうえで `cancelscenarioimport` を呼んで依頼表示を消し、ユーザーが再依頼できる状態に戻します。
 
 ## 報告の形
 

@@ -1,42 +1,203 @@
 # アクション仕様
 
-スペースが公開するアクションの一覧です。GM側・プレイヤー側の操作はすべてこのアクション経由で行います。アクション名は小文字で統一します（キャメル形は使いません）。
+スペースが公開するアクションの一覧です。GM側・プレイヤー側の操作はすべてこのアクション経由で行います。アクション名は小文字で統一します（キャメル形は使いません）。公開するアクションは本書の20件ちょうどとし、増減する場合は本書と検証チェックリストを同時に改訂します。
+
+## 共通規約
+
+- 引数はすべてJSONオブジェクト1個で渡します。引数が無いアクションは空オブジェクト `{}` を渡します。
+- 文字列の必須項目は、空白だけの値も不正として扱います。数値は有限の数だけを受け付け、整数項目に小数が来たらエラーにします。
+- 成功時の戻り値は各アクションの「戻り値」に書いた形のオブジェクトです。`ok: true` を必ず含めます。
+- 失敗時は状態を変更せず、次の形でエラーを返します（プラットフォームが例外として伝える場合も、コードとメッセージはこの内容に合わせます）。
+
+```json
+{ "ok": false, "error": { "code": "invalid_argument", "message": "理由を人が読める形で" } }
+```
+
+- エラーコードは次を使います。`invalid_argument`（引数の形・範囲が不正）、`not_found`（対象のシナリオ／エントリーが無い）、`duplicate_id`（シナリオidの重複）、`no_session`（セッション未開始なのにセッション操作をした）、`conflict`（進行中セッションなど現在の状態と両立しない）。
+- 未知の項目は無視せず `invalid_argument` にします。打ち間違いを黙って捨てると、GM側が「更新できた」と誤解するためです。
+- 日時はISO 8601文字列（UTC）で返します。idは文字列です。
+- 権限：アクションごとの追加の認可は実装せず、プラットフォームの共有権限（誰がスペースを開けるか・使えるか）に任せます。つまり、スペースを使える人はGM系アクションも呼べる前提です。秘匿をスペースのDBに入れない設計はこの前提への対策でもあるので、共有範囲は信頼できる相手に限ること、公開コピーではGM自動応答が動かないことを運用側で守ってください。
+
+## 共通の型
+
+```text
+PcCandidate      = { name: string, note?: string, economy?: string }
+ProcessTemplate  = { name: string, max: int>=1, qualityLabel?: string, qualityMax?: int>=0 }
+ProcessState     = { name: string, progress: int>=0, max: int>=1,
+                     quality?: int>=0, qualityLabel?: string, qualityMax?: int>=0 }
+Scenario         = { id: string, title: string, maxPlayers: int>=1, meta?: string,
+                     blurb?: string, pcs: PcCandidate[], processes: ProcessTemplate[],
+                     hasCover: boolean, createdAt: string, updatedAt: string }
+Participant      = { name: string, mode: "pc" | "npc" | "absent" | "gm" }
+Choice           = { label: string, note?: string }
+CharacterSheet   = { pcName: string, economy?: string, condition?: string, mental?: string,
+                     skills: { name: string, value: number }[],
+                     traits: { name: string, polarity: "有利" | "不利", note?: string }[],
+                     tags: string[], memo?: string, participants: Participant[] }
+LogEntry         = { id: string, seq: int, kind: "gm" | "npc" | "player" | "system" | "dice",
+                     speaker?: string, text: string, voiceProfile?: string,
+                     hasAudio: boolean, images: { alt?: string, contentType: string }[],
+                     createdAt: string }
+```
+
+- `Participant.mode` は、PC本人は `pc`、他の候補は `npc`（NPCで参加）／`absent`（登場しない）／`gm`（GMにおまかせ）のいずれかです。
+- `CharacterSheet.skills[].value` はレベル／補正の数値です。未登録のスキル・特徴は空配列とし、架空の値で埋めません。画面では空配列を「未登録」と表示します。
+- `LogEntry` の音声・画像の実体（base64）は `getsession` の戻り値に含めません。画面側はプラットフォームの添付配信の仕組みで取得し、`hasAudio` と `images` の有無で表示を切り替えます。
 
 ## GMが使うもの
-- `getsession`：現在のセッション状態（シナリオ・PC・参加希望・場面・コマ・工程・選択肢・キャラクターシート）とログ全件を返す。
-- `appendline`：GM応答1回分を1件のエントリーとして追加する。
-  - `kind`（必須）：gm / npc / system
-  - `text`（必須、最大4000字）：描写とNPCセリフ。本文に含め話者名で区切る。複数回に分けない。
-  - `speaker`（最大40字）、`voiceProfile`：gm / male / female / elder / none（既定gm）
-  - `audioBase64`：区間結合済みの読み上げMP3（base64）。ブロック内に表示・自動再生される。
-  - `images`：場面イラスト（最大4枚）。各要素は `base64`（必須）、`alt`、`contentType`（image/png・jpeg・webp）。
-- `attachimages`：既存エントリーへの画像後付け。すでに画像があれば何もしない。
-- `setchoices`：選択肢ボタンを設定する（空配列で消す、最大8件）。各選択肢は文字列か `{label, note}`。noteは進捗の目安でボタン内に小さく表示される。
-- `setstate`：状態の部分更新。渡した項目だけが変わる。
-  - `sceneTitle`、`timeLabel`、`pcName`、`economy`、`condition`、`mental`、`notes`
-  - `processes`：工程の配列。各要素は `name`・`progress`・`max`（必須）、`quality`・`qualityLabel`・`qualityMax`。
-  - `visibleProcesses`：表示する工程名の配列。現在の場面に関係するものだけ（ネタバレ防止）。
-- `rolldice`：2d6判定を振ってログに記録する。式は 2d6＋スキル＋サポート＋特徴＋状態＋状況 ≧ 難易度。大成功は補正後12以上か補正前12、大失敗は補正前2か補正後2以下で難易度比較より優先。
-  - `label`（必須）、`actor`、`difficulty`（既定8）、`skill`、`support`、`trait`、`stateMod`、`situation`、`byPlayer`
-- `gmdone`：GM応答の完了記録。`handledUpTo` までのプレイヤー操作を処理済みにし、実行中フラグを下ろす。応答中に新しい操作が来ていれば続けてGMタスクを起動する。
-- `gmtick`：GM対応待ちの操作があればGMタスクを起動する。毎分の定期実行と操作直後の即時起動の両方から呼ばれる。二重起動は実行中フラグの条件付き更新で原子的に防ぐ。
-- `setcharactersheet`：キャラクターシートを登録・更新する。PC名・経済状態・体調・精神・スキル（名前とレベル／補正）・特徴（有利・不利）・傷病／状態タグ・メモ・参加者。GMがセッション開始時と変化時に呼ぶ。未登録の項目は架空の値で埋めず、画面では未登録と分かる表示にする。
+
+### `getsession`
+- 引数：`{}`
+- 戻り値：`{ ok: true, session: SessionState | null, entries: LogEntry[], gmPending: boolean, gmRunning: boolean, handledUpTo: int, importRequest: ImportRequest | null }`
+  - `SessionState = { scenarioId, scenarioTitle, pcName, participants: Participant[], sceneTitle?, timeLabel?, economy?, condition?, mental?, notes?, processes: ProcessState[], visibleProcesses: string[], choices: Choice[], characterSheet: CharacterSheet | null, startedAt }`
+  - セッション未開始なら `session` は `null`、`entries` は空配列です。
+  - `ImportRequest = { location: string, requestedAt: string }`。取込依頼が無ければ `null` です。
+- エラー：なし（未開始でもエラーにしない）。
+
+### `appendline`
+GM応答1回分を1件のエントリーとして追加します。描写とNPCセリフは本文に含め話者名で区切り、複数回に分けません。
+- 引数：
+  - `kind`（必須）：`"gm" | "npc" | "system"`
+  - `text`（必須、1〜4000字）
+  - `speaker`（任意、最大40字）
+  - `voiceProfile`（任意）：`"gm" | "male" | "female" | "elder" | "none"`（既定 `"gm"`）
+  - `audioBase64`（任意）：区間結合済みの読み上げMP3（base64）。ブロック内に表示・再生されます。自動再生できるかどうかは環境によります（voice-synthesis.md参照）。
+  - `images`（任意、最大4枚）：各要素は `{ base64: string（必須）, alt?: string, contentType: "image/png" | "image/jpeg" | "image/webp"（必須） }`
+- 戻り値：`{ ok: true, entry: LogEntry }`
+- エラー：`no_session`（未開始）、`invalid_argument`（kind不正、text空・長すぎ、画像5枚以上、contentType不正など）。
+
+### `attachimages`
+既存エントリーへの画像後付けです。すでに画像があるエントリーでは何もせず成功を返します（冪等）。
+- 引数：`{ entryId: string（必須）, images: appendlineのimagesと同じ形（必須、1〜4枚） }`
+- 戻り値：`{ ok: true, entry: LogEntry, attached: boolean }`（既存画像があり何もしなかった場合は `attached: false`）
+- エラー：`not_found`（entryIdが無い）、`invalid_argument`。
+
+### `setchoices`
+選択肢ボタンを設定します。空配列で消します。
+- 引数：`{ choices: (string | Choice)[]（必須、最大8件） }`。文字列は `{ label: その文字列 }` として扱います。`label` は1〜200字、`note` は進捗の目安でボタン内に小さく表示します（最大200字）。
+- 戻り値：`{ ok: true, choices: Choice[] }`（正規化後の形）
+- エラー：`no_session`、`invalid_argument`（9件以上、label空など）。
+
+### `setstate`
+状態の部分更新です。渡した項目だけが変わり、省略した項目は現状維持です。項目に `null` を渡すとその項目を未設定に戻します（`processes` と `visibleProcesses` は `null` 不可、空配列で空にします）。
+- 引数（すべて任意、最低1項目）：
+  - `sceneTitle`、`timeLabel`、`pcName`、`economy`、`condition`、`mental`、`notes`：文字列または `null`
+  - `processes`：`ProcessState[]`
+  - `visibleProcesses`：表示する工程名の文字列配列。現在の場面に関係するものだけを指定します（ネタバレ防止）。`processes` に無い名前が含まれていたらエラーにします。
+- 戻り値：`{ ok: true, session: SessionState }`（更新後の全体）
+- エラー：`no_session`、`invalid_argument`（未知の項目、工程名の不一致など）。
+
+### `rolldice`
+2d6判定を振ってログに記録します。式は 2d6＋スキル＋サポート＋特徴＋状態＋状況 ≧ 難易度です。
+- 引数：
+  - `label`（必須、1〜200字）：判定の名前
+  - `actor`（任意）：判定する人物名
+  - `difficulty`（任意、既定8）：難易度の目安は易しい6／標準8／難しい10／極めて難しい12
+  - `skill`、`support`、`trait`、`stateMod`、`situation`（任意、既定0）：各補正。整数で、負の値も可
+  - `byPlayer`（任意、既定false）：プレイヤーの操作として記録するか
+- 戻り値：`{ ok: true, entry: LogEntry, dice: [int, int], natural: int, modifier: int, total: int, difficulty: int, outcome: "大成功" | "成功" | "失敗" | "大失敗" }`
+  - `natural` は出目の合計（補正前）、`modifier` は補正の合計、`total = natural + modifier` です。
+- 判定の優先順位（出目優先）：補正前の出目が12なら、補正後が2以下でも大成功です。補正前の出目が2なら、補正後が12以上でも大失敗です。出目が2でも12でもない場合だけ、補正後12以上で大成功、補正後2以下で大失敗、それ以外は難易度との比較（`total >= difficulty` で成功）で決めます。難易度比較より大成功・大失敗が優先します。
+- エラー：`no_session`、`invalid_argument`。
+
+### `gmdone`
+GM応答の完了記録です。
+- 引数：`{ handledUpTo: int（必須） }`。この連番までのプレイヤー操作を処理済みにし、実行中フラグを下ろします。応答中に新しい操作が来ていれば、続けてGMタスクを起動します。
+- 戻り値：`{ ok: true, handledUpTo: int, gmPending: boolean, spawned: boolean }`（続けて起動したら `spawned: true`）
+- エラー：`invalid_argument`（負の値、現在の最大連番より大きい値）。
+
+### `gmtick`
+GM対応待ちの操作があればGMタスクを起動します。毎分の定期実行と操作直後の即時起動の両方から呼ばれます。二重起動は実行中フラグの条件付き更新で原子的に防ぎます。
+- 引数：`{}`
+- 戻り値：`{ ok: true, spawned: boolean, gmPending: boolean, gmRunning: boolean }`（対応待ちが無い、または既に実行中なら `spawned: false` で成功）
+- エラー：なし。
+
+### `setcharactersheet`
+キャラクターシートを登録・更新します。GMがセッション開始時と変化時に呼びます。渡した項目だけが変わる部分更新で、配列項目（`skills`／`traits`／`tags`／`participants`）は渡した配列で全体を置き換えます。未登録の項目は架空の値で埋めず、画面では未登録と分かる表示にします。
+- 引数（すべて任意、最低1項目。初回登録時は `pcName` 必須）：
+  - `pcName`、`economy`、`condition`、`mental`、`memo`：文字列（`economy` 以下は `null` で未設定に戻せる）
+  - `skills`：`{ name: string, value: number }[]`
+  - `traits`：`{ name: string, polarity: "有利" | "不利", note?: string }[]`
+  - `tags`：傷病／状態タグの文字列配列
+  - `participants`：`Participant[]`
+- 戻り値：`{ ok: true, characterSheet: CharacterSheet }`（更新後の全体）
+- エラー：`no_session`、`invalid_argument`（初回に `pcName` が無い、`polarity` 不正など）。
 
 ## プレイヤー／画面が使うもの
-- `listscenarios`：シナリオ一覧（取込・追加分。組み込みは無い）をPC候補・工程テンプレートつきで返す。
-- `startsession`：シナリオとPCを選んで開始。`participants` に他の候補の参加希望（npc／absent／gm）を含められる。ログを空にし工程テンプレートと初期状態をセットする。
-- `resetsession`：初期化。ログと状態を消してシナリオ選択に戻す（追加シナリオは消えない）。
-- `chooseoption`：選択肢を選ぶ。ログに記録し選択肢を消す。
-- `playersay`：自由な宣言・セリフをログに追加する。
-- `setparticipants`：参加希望の変更。変更はシステム行としてログにも残る。
-- 音声ON/OFFと再生速度（0.8〜1.5倍）は端末ごとのローカル設定（localStorage）で保持し、サーバー共有設定にはしない（複数端末で同時に表示すると両方が自動再生するため、片方を表示専用にできる必要がある）。音声設定用のアクションは置かない。
-- `requestscenarioimport`：シナリオ取込依頼を保存してClaudeを自動起動する。保存場所（Driveのフォルダ名・zip名・URL、空欄可）を渡せる。空欄・特定不能ならClaudeが会話で聞く。
-- `cancelscenarioimport`：シナリオ取込依頼を取り消す。取込完了時にもClaudeが呼んで依頼表示を消す。
-- `addscenario` / `updatescenario` / `deletescenario`：シナリオの追加・編集・削除（名前・人数上限・紹介文・PC候補・工程テンプレート）。登録時はmanifestのidを指定でき（省略時は自動採番、重複idはエラー）、表紙画像をcoverBase64で添付できる。登録済みはすべて削除できる。
+
+### `listscenarios`
+- 引数：`{}`
+- 戻り値：`{ ok: true, scenarios: Scenario[] }`（取込・追加分のみ。組み込みは無く、0件なら空配列。表紙画像の実体は含めず `hasCover` で有無を示します）
+- エラー：なし。
+
+### `startsession`
+シナリオとPCを選んで開始します。ログを空にし、工程テンプレートと初期状態をセットし、GM対応待ちとしてGMタスクを即時起動します。進行中セッションがある場合の確認ダイアログは画面側の責務で、このアクション自体は常に上書き開始します。
+- 引数：
+  - `scenarioId`（必須）：登録済みシナリオのid
+  - `pcName`（必須）：PC候補の名前。シナリオの `pcs` に無い名前はエラーにします。
+  - `participants`（任意）：他の候補の参加希望。`{ name: string, mode: "npc" | "absent" | "gm" }[]`。省略した候補は、人数上限2以上なら `"gm"`（GMにおまかせ）、1人用シナリオでは `"absent"` として記録します。PC本人の分は含めず、戻り値では `mode: "pc"` として先頭に含めます。
+- 戻り値：`{ ok: true, session: SessionState, spawned: boolean }`
+- エラー：`not_found`（scenarioIdが無い）、`invalid_argument`（pcNameが候補に無い、participantsに候補外の名前や重複があるなど）。
+
+### `resetsession`
+初期化します。ログと状態を消してシナリオ選択に戻します（追加シナリオと取込依頼は消えません）。
+- 引数：`{}`
+- 戻り値：`{ ok: true }`
+- エラー：なし（未開始でも成功）。
+
+### `chooseoption`
+選択肢を選ぶ操作です。ログにプレイヤー行として記録し、選択肢を消し、GM対応待ちとしてGMタスクを即時起動します。
+- 引数：`{ label: string（必須） }`。現在の選択肢に無いlabelでも、自由宣言として同じ扱いで記録します（画面の表示遅延で古い選択肢を押した場合に操作を失わないため）。
+- 戻り値：`{ ok: true, entry: LogEntry, spawned: boolean }`
+- エラー：`no_session`、`invalid_argument`（label空）。
+
+### `playersay`
+自由な宣言・セリフをログに追加します。選択肢は消えます（自由宣言も「その手番の行動」として扱い、古い選択肢を残しません）。GM対応待ちとしてGMタスクを即時起動します。
+- 引数：`{ text: string（必須、1〜2000字） }`
+- 戻り値：`{ ok: true, entry: LogEntry, spawned: boolean }`
+- エラー：`no_session`、`invalid_argument`。
+
+### `setparticipants`
+参加希望の変更です。変更はシステム行としてログにも残り、GM対応待ちとしてGMタスクを即時起動します。
+- 引数：`{ participants: { name: string, mode: "npc" | "absent" | "gm" }[]（必須、1件以上） }`。渡した候補だけが変わり、PC本人は変更できません。
+- 戻り値：`{ ok: true, participants: Participant[], spawned: boolean }`（変更後の全員分）
+- エラー：`no_session`、`invalid_argument`（候補外の名前、PC本人の変更など）。
+
+### 音声設定（アクションは置かない）
+音声ON/OFFと再生速度（0.8〜1.5倍、既定1.10倍）は端末ごとのローカル設定（localStorage）で保持し、サーバー共有設定にはしません（複数端末で同時に表示すると両方が自動再生するため、片方を表示専用にできる必要がある）。音声設定用のアクションは置きません。初回訪問時の既定はONです。詳細は voice-synthesis.md を正とします。
+
+### `requestscenarioimport`
+シナリオ取込依頼を保存してClaudeを自動起動します。起動メッセージのテンプレートは scenario-import.md にあります。
+- 引数：`{ location?: string }`。保存場所（Driveのフォルダ名・zip名・URL）。空欄・省略可で、その場合はClaudeが会話で聞きます。
+- 二重依頼の扱い：依頼中に再度呼ばれたら、新しい依頼で上書きします（最新の依頼だけが残り、`requestedAt` が更新されます）。タスクは再度起動しますが、取込側は依頼内容が前回と同じなら二重登録しないよう、registryと `listscenarios` を確認してから進めます。
+- 戻り値：`{ ok: true, importRequest: ImportRequest, spawned: boolean }`
+- エラー：`invalid_argument`（locationが文字列でない、長すぎる場合）。
+
+### `cancelscenarioimport`
+シナリオ取込依頼を取り消します。取込完了時にもClaudeが呼んで依頼表示を消します。
+- 引数：`{}`
+- 戻り値：`{ ok: true, cancelled: boolean }`（依頼が無ければ `cancelled: false` で成功）
+- エラー：なし。
+
+### `addscenario` / `updatescenario` / `deletescenario`
+シナリオ目録の追加・編集・削除です。登録済みはすべて編集・削除できます。本文・秘匿はここに入れません。
+- `addscenario` 引数：
+  - `id`（任意）：manifestのidをそのまま指定できます。省略時は自動採番します。既存idと重複したら `duplicate_id` エラーです（上書きは `updatescenario`、併存は別id）。
+  - `title`（必須）、`maxPlayers`（必須、1以上の整数）、`meta`（任意）、`blurb`（任意）
+  - `pcs`（必須、1件以上）：`PcCandidate[]`
+  - `processes`（必須）：`ProcessTemplate[]`（空配列可）
+  - `coverBase64` と `coverContentType`（任意、対で指定）：表紙画像。`coverBase64` を渡す場合は `coverContentType`（`"image/png" | "image/jpeg" | "image/webp"`）も必須で、片方だけではエラーにします。どちらも省略すれば表紙なしです。
+  - 戻り値：`{ ok: true, scenario: Scenario }`
+- `updatescenario` 引数：`{ id: string（必須）, title?, maxPlayers?, meta?, blurb?, pcs?, processes?, coverBase64?, coverContentType? }`。渡した項目だけが変わります。表紙は、`coverBase64` と `coverContentType` の対で渡せば差し替え、両方省略すれば現状維持、`coverBase64: null`（このとき `coverContentType` は省略）で表紙を外します。
+  - 戻り値：`{ ok: true, scenario: Scenario }`
+  - エラー：`not_found`、`invalid_argument`。
+- `deletescenario` 引数：`{ id: string（必須） }`。削除前の確認ダイアログは画面側の責務です。進行中セッションがそのシナリオでも、セッション自体には影響しません（セッションは開始時点の写しで続行します）。
+  - 戻り値：`{ ok: true, deletedId: string }`
+  - エラー：`not_found`。
 
 ## GM自動応答の仕組み
-- プレイヤー操作（開始・選択肢・自由宣言・参加希望の変更）は「GM対応待ち」として記録され、その場でGMタスクが起動する。取りこぼし対策として毎分の定期チェックも併用する。
-- GMタスクは `getsession` で状態とログを読み、シナリオ資料を読んで、`appendline`／`setstate`／`setchoices`／`rolldice` で応答し、最後に `gmdone` で処理済みを記録する。
-- 二重応答防止：処理済みカーソルと実行中フラグ。GM応答中に来た操作は、完了後に次のGMタスクが拾う。タスクが落ちたら一定時間後に再起動し、すでに応答が入っていれば重ねて書かない。
-- 対応待ちの間は画面に「GMが考え中です…」を表示し、選択肢を無効化する。
-- 秘匿はスペースのDBに入れない。GMが見せてよい行だけを送る。
+- プレイヤー操作（開始・選択肢・自由宣言・参加希望の変更）は「GM対応待ち」として記録され、その場でGMタスクが起動します。取りこぼし対策として毎分の定期チェック（`gmtick` を呼ぶcron）も併用します。cronの命名と名前衝突の扱いは build-instructions.md にあります。
+- GMタスクは `getsession` で状態とログを読み、シナリオ資料を読んで、`appendline`／`setstate`／`setchoices`／`rolldice` で応答し、最後に `gmdone` で処理済みを記録します。GM指示文の保存先と渡し方は build-instructions.md、指示文の全文は gm-instructions.md にあります。
+- 二重応答防止：処理済みカーソルと実行中フラグ。GM応答中に来た操作は、完了後に次のGMタスクが拾います。タスクが落ちたら一定時間後に再起動し、すでに応答が入っていれば重ねて書かないでください。
+- 対応待ちの間は画面に「GMが考え中です…」を表示し、選択肢を無効化します。
+- 秘匿はスペースのDBに入れません。GMが見せてよい行だけを送ります。

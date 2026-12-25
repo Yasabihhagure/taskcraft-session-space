@@ -59,7 +59,7 @@ GmStatus         = { stage: GmStage, current: int | null, total: int | null,
 ### `getsession`
 - 引数：`{}`
 - 戻り値：`{ ok: true, session: SessionState | null, entries: LogEntry[], gmPending: boolean, gmRunning: boolean, gmStatus: GmStatus | null, voiceSynthesisEnabled: boolean, handledUpTo: int, importRequest: ImportRequest | null }`
-  - `SessionState = { scenarioId, scenarioTitle, pcName, participants: Participant[], sceneTitle?, timeLabel?, economy?, condition?, mental?, notes?, processes: ProcessState[], visibleProcesses: string[], choices: Choice[], characterSheet: CharacterSheet | null, startedAt }`
+  - `SessionState = { scenarioId, scenarioTitle, pcName, allNpc?: boolean, participants: Participant[], sceneTitle?, timeLabel?, economy?, condition?, mental?, notes?, processes: ProcessState[], visibleProcesses: string[], choices: Choice[], characterSheet: CharacterSheet | null, startedAt }`
   - セッション未開始なら `session` は `null`、`entries` は空配列です。
   - `ImportRequest = { location: string, requestedAt: string }`。取込依頼が無ければ `null` です。
   - `gmStatus` はGM対応待ちの間だけ非nullです。`startedAt` は対応待ちになったプレイヤー操作の時刻（経過時間表示の起点）、`updatedAt` は最後に段階が更新された時刻（「最終更新 ○分前」表示の起点）です。
@@ -157,7 +157,11 @@ GMの作業状態（段階表示）を更新します。GMタスクが節目ご�
 シナリオとPCを選んで開始します。ログを空にし、工程テンプレートと初期状態をセットし、GM対応待ちとしてGMタスクを即時起動します。進行中セッションがある場合の開始確認は画面側の責務で、別シナリオの開始でも、同じシナリオの再開始でも、確認ダイアログを出します。このアクション自体は確認なしに常に上書き開始します。
 - 引数：
   - `scenarioId`（必須）：登録済みシナリオのid
-  - `pcName`（必須）：PC候補の名前。シナリオの `pcs` に無い名前はエラーにします。
+  - `pcName`（条件付き必須）：PC候補の名前。シナリオの `pcs` に無い名前はエラーにします。
+    `allNpc: true` の場合は不要です。`pcName` も `allNpc` も無い開始はエラーにします。
+  - `allNpc`（任意、既定false）：全員NPC（観客として見守る）で開始するか。trueの場合、
+    PC候補は全員NPC参加として記録され、開始時のシステム行に
+    「全員NPC（プレイヤーは観客兼演出）」と明記します。
   - `participants`（任意）：他の候補の参加希望。`{ name: string, mode: "npc" | "absent" | "gm" }[]`。省略した候補は、人数上限2以上なら `"gm"`（GMにおまかせ）、1人用シナリオでは `"absent"` として記録します。PC本人の分は含めず、戻り値では `mode: "pc"` として先頭に含めます。
 - 戻り値：`{ ok: true, session: SessionState, spawned: boolean }`
 - エラー：`not_found`（scenarioIdが無い）、`invalid_argument`（pcNameが候補に無い、participantsに候補外の名前や重複があるなど）。

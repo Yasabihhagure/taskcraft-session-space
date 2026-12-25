@@ -33,6 +33,7 @@ MuseがGMを務めるソロTRPGセッション用スペース「TaskCraft セッ
 
 ## バージョン
 
+- 0.5.8（2026-12-25）：irodori-cpuは更新が速く将来オプション等が変わり得ること、動かなくなった場合の対処（ヘルプと公式README・リリースノート確認→新しい指定方法で試合成からやり直し→合わせられなければ音声なしで続行）を明記。
 - 0.5.7（2026-12-25）：記事原稿を読ませる再構築テスト6の所見反映。captionはirodori-cpuの `--instructions` に対応することを明記。manifestは余分な項目（format・version・author・license・rules・coverパス・files、processesのprogress/quality等）を含み得るため、addscenarioへは目録項目だけを選んで渡し、表紙はパスからbase64対へ変換することを明記。
 - 0.5.6（2026-12-25）：irodori-cpuの有無確認で、PATHだけでなく `~/.local/bin`・`~/.local/share/irodori-cpu/`・`~/workspace/tools/` なども探すことを明記（PATHに入っていない導入先を見落として再インストール確認に進むのを防ぐ）。
 - 0.5.5（2026-12-25）：ツールをインストールする前に、不足しているツール・容量と時間の目安をユーザーへ伝えて確認を取ることを仕様化。了承が得られない場合は音声なしで遊べることを伝えて続行する。

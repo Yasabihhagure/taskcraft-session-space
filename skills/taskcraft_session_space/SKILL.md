@@ -8,7 +8,7 @@ Build and operate a Muse Space where Muse acts as game master for a solo TaskCra
 
 - Create a fullstack Space. A static page cannot hold session state, pending GM work or the action surface this design needs.
 
-- Publish exactly the 22 actions in `references/action-spec.md`, with the same names, argument shapes, return shapes and error codes. Later GM turns and verification steps call them by name. Action-level authorization is left to the platform's sharing permissions; keep the sharing scope limited to trusted people and never put secrets in the Space database.
+- Publish exactly the 37 actions in `references/action-spec.md`, with the same names, argument shapes, return shapes and error codes. Later GM turns and verification steps call them by name. Action-level authorization is left to the platform's sharing permissions; keep the sharing scope limited to trusted people and never put secrets in the Space database.
 
 - Store the full text of `references/gm-instructions.md` (everything after the separator line) as a string constant in the server code, never in client code or the database, and include it verbatim in the GM task wake-up message every time. Do not summarize it. See the storage section in `references/build-instructions.md`.
 
@@ -18,6 +18,8 @@ Build and operate a Muse Space where Muse acts as game master for a solo TaskCra
 
 - Wire player operations (start, choice tap, free declaration, participation change) to record a GM-pending flag and spawn a GM task immediately. A free declaration clears the current choices, like a choice tap does. Add a one-minute periodic tick as a safety net, with an atomic running flag so the GM never answers twice. Name the tick cron `taskcraft-gm-tick` by default; if that name belongs to another Space, do not overwrite or delete it, and use a distinguishable name such as `taskcraft-gm-tick-test2` instead. If the user or the build request explicitly specifies a distinguishable name, use that name even when there is no collision, and state it in the build report. When spawning tasks, attach a completion condition: `gmdone` for GM tasks and `cancelscenarioimport` for import tasks (the platform's `expectsAction` or equivalent).
 
+- Build the repository (management folder), character vault and record-export features in `references/build-instructions.md` and `references/action-spec.md` from the start; they are part of the Space, not later add-ons. The scenario selection screen carries the repository settings (kind: in-Space only or Drive folder; location as path, folder ID or pasted link; a load button that wakes Muse; last-loaded time and scenario/character/record counts). Loading adds and updates only, never auto-deletes, and never copies scenario body text, secrets or character sheet bodies into the catalogue or candidate list. The start-preparation screen lets the user exclude bundled scenario characters ("remove/restore", shown as not appearing), add characters three ways (from the vault, create on the spot, ask Muse to convert a pasted sheet — registration only after the user confirms the conversion), and start with added characters alone, including all-NPC starts where each member is NPC / not appearing / GM's choice. Over-capacity parties warn but do not block starting. At start, freeze a sheet copy per added participant and hand it to the GM; later vault edits must not affect the running session. The session screen, the end-session confirmation and the log-save dialog all offer saving the record to the repository (waking Muse to create a new folder under `sessions/`), with pending/cancel/saved states, alongside Markdown download and clipboard copy.
+- Keep the Space generic. Scenario-specific mechanics (for example a scenario's central-theme procedure) belong in that scenario's body text, TARS edition and AI-GM prompt, never as Space-wide features, screens or stored fields. Adding them to the Space makes every rebuild unstable.
 - Snapshot session state and the log before every later edit, and read them back after the edit. Edits have reset live sessions before.
 
 ## Run the GM turn
@@ -26,7 +28,7 @@ Build and operate a Muse Space where Muse acts as game master for a solo TaskCra
 
 - Keep the GM work status visible while a turn is pending. Update it with `setgmstatus` at each milestone (reading materials, organizing state, composing the scene, synthesizing audio segment i of n, preparing images, finishing). The status is an enum stage plus optional counts only; never put scenario file names, unintroduced NPC names, secret content or free text in it. The screen shows the stage, elapsed time since the player operation, and how long since the last update. See `references/action-spec.md` for the stage values and lifecycle.
 
-- Send one GM response as one log entry. Put narration and NPC lines in the same entry, separated by speaker names. Never split one response across entries.
+- Send one GM response as one log entry. Put narration and NPC lines in the same entry, separated by speaker names. Never split one response across entries. Before synthesizing narration, always run the display text through `preparespeechtext` and synthesize only the returned segments/speechText, so dialogue lines like `Name: "line"` are spoken without the speaker-name label. The `speaker` in each segment is for voice assignment only and is never read aloud; do not add speaker names back.
 
 - Show only the processes related to the current scene, with needed progress, current value and remainder. Never reveal later process names or quality labels early.
 
@@ -40,6 +42,7 @@ Build and operate a Muse Space where Muse acts as game master for a solo TaskCra
 
 - Dice outcomes follow natural-roll priority: a natural 12 is a critical success even if the modified total is 2 or less, and a natural 2 is a critical failure even if the modified total is 12 or more. See `rolldice` in `references/action-spec.md`.
 
+- At session start, read the frozen sheet copies of added participants and, when the repository holds a carry-over record (`持ち越し.md`) for the same scenario or characters, read it before scene 0. Participants marked not appearing (including excluded bundled characters) must not be brought on stage; the start log and GM instructions distinguish participants from non-participants.
 - If the scenario materials cannot be found (missing registry entry, meta index or GM prompt), do not improvise the story. Post a system line saying which material is missing and that play is paused, offer no choices, and record completion with `gmdone`.
 
 ## Register a scenario from an archive

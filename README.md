@@ -8,7 +8,7 @@ MuseがGMを務めるソロTRPGセッション用スペース「TaskCraft セッ
 
 「このスキルパッケージを読んで、TaskCraftセッションのスペースを作って。SKILL.mdの手順どおりに、referencesの作り方指示文とアクション仕様で構築し、シナリオは最初は登録せず、空の状態で。最後に検証チェックリストで確認して」
 
-シナリオの追加は、zipなどのアーカイブを会話で渡す形が主経路です。たとえばGoogle Driveにシナリオのzipを置いて、自分のMuseに「Driveにあるこのシナリオを登録して」と頼むと、取得・検査・展開・目録登録まで行います。本文と秘匿はGMの作業場所にだけ置き、スペースには目録だけが入ります。形式と手順は `references/scenario-import.md`、manifestの見本は `assets/manifest.example.json` です。
+シナリオ・キャラクター・セッション記録の正本を置く管理場所（Driveフォルダ等）を指定でき、スペースは実行場所としてそこから読み込み、終了時に記録を書き出します。管理場所が無くても、スペース内保管庫だけで遊べます。シナリオの追加は、zipなどのアーカイブを会話で渡す形が主経路です。たとえばGoogle Driveにシナリオのzipを置いて、自分のMuseに「Driveにあるこのシナリオを登録して」と頼むと、取得・検査・展開・目録登録まで行います。本文と秘匿はGMの作業場所にだけ置き、スペースには目録だけが入ります。形式と手順は `references/scenario-import.md`、manifestの見本は `assets/manifest.example.json` です。
 
 ## 中身
 
@@ -18,6 +18,7 @@ MuseがGMを務めるソロTRPGセッション用スペース「TaskCraft セッ
 - `skills/taskcraft_session_space/references/gm-instructions.md`：GMタスクに渡す指示文の全文
 - `skills/taskcraft_session_space/references/action-spec.md`：スペースが公開するアクションの入出力
 - `skills/taskcraft_session_space/references/scenario-import.md`：zip等のシナリオアーカイブを会話から登録する手順と形式
+- 管理場所・キャラクター保管庫・記録保存の仕様は `references/build-instructions.md` と `references/action-spec.md` に含みます（別ファイルは作りません）
 - `skills/taskcraft_session_space/references/voice-synthesis.md`：読み上げMP3の合成と自動再生の設計
 - `skills/taskcraft_session_space/references/verification-checklist.md`：再構築後の確認項目
 - `skills/taskcraft_session_space/references/distribution-notes.md`：共有・公開・独立Web化との比較メモ
@@ -32,6 +33,8 @@ MuseがGMを務めるソロTRPGセッション用スペース「TaskCraft セッ
 - 共有リンクの公開コピーではMuseエージェントが動かないため、GM自動応答は働きません。試遊はプライベート共有（相手にMuseアカウントが必要）を使ってください。
 
 ## バージョン
+
+- 0.6.0（2026-12-26）：再構築テスト7で、実働スペースに後から足した機能がパッケージに無く再構築で欠けた所見を反映。セッション管理場所（シナリオ・キャラクター・セッション記録の正本フォルダを指定し、「読み込む」でミューズが目録とキャラクター候補へ反映する。最終読み込み日時と件数表示、追加・更新のみで自動削除なし、本文・秘匿は写さない。構成は `scenarios/` `characters/` `sessions/` `assets/` `settings/` と任意の `index.json`、キャラクターは `character.json`＋`シート.md`、記録は `記録.md`＋`session.json`＋`持ち越し.md`）、キャラクター保管庫と開始準備への追加3経路（保管庫から選ぶ／その場で作る／ミューズにコンバートを頼む。コンバートは確認後に登録、開始時点でシート写しを固定、人数超過は警告のみ）、シナリオ同梱キャラクターの「外す／戻す」（全員NPCでも参加／登場しない／GMにおまかせを選べ、追加キャラクターだけで開始可）、セッション記録の管理場所保存（セッション画面・終了確認・ログ保存ダイアログから依頼でき、依頼中・取消し・保存済み表示を持つ）、音声合成前の話者名除去（`preparespeechtext` で台詞行の話者名ラベルを外し、セリフ本体だけを合成する）を仕様化。公開アクションは37件。特定シナリオ固有の仕組みはスペース共通機能に入れない方針も明記。build-instructions.md・action-spec.md・gm-instructions.md・voice-synthesis.md・検証チェックリスト・SKILL.mdに反映。
 
 - 0.5.9（2026-12-26）：実プレイで見つかった画面まわりの不具合2件と全員NPC開始を仕様化。初期表示の画面はローカルな初期値（シナリオ選択）ではなく進行中セッションの有無から決めること（明示的にシナリオ選択へ行った場合はその画面に留まる）、ログは初回表示・再読み込み時に末尾へ移動し過去ログ閲覧中はポーリングで位置を動かさず末尾近くでは新着に追従すること（スクロール対象はウィンドウではなくシェルのルート要素の場合がある）を明記。あわせて、PCを選ばず全員NPC（観客として見守る）で開始できる形（`startsession` の `allNpc`）を仕様化。build-instructions.md・action-spec.md・gm-instructions.md・検証チェックリストに反映。
 - 0.5.8（2026-12-25）：irodori-cpuは更新が速く将来オプション等が変わり得ること、動かなくなった場合の対処（ヘルプと公式README・リリースノート確認→新しい指定方法で試合成からやり直し→合わせられなければ音声なしで続行）を明記。

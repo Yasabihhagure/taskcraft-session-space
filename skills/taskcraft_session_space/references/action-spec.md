@@ -1,6 +1,6 @@
 # アクション仕様
 
-スペースが公開するアクションの一覧です。GM側・プレイヤー側の操作はすべてこのアクション経由で行います。アクション名は小文字で統一します（キャメル形は使いません）。公開するアクションは本書の22件ちょうどとし、増減する場合は本書と検証チェックリストを同時に改訂します。
+スペースが公開するアクションの一覧です。GM側・プレイヤー側の操作はすべてこのアクション経由で行います。アクション名は小文字で統一します（キャメル形は使いません）。公開するアクションは本書の37件ちょうどとし、増減する場合は本書と検証チェックリストを同時に改訂します。
 
 ## 共通規約
 
@@ -32,7 +32,24 @@ Scenario         = { id: string, title: string, maxPlayers: int>=1, meta?: strin
                      blurb?: string, pcs: PcCandidate[], processes: ProcessTemplate[],
                      hasCover: boolean, coverUrl?: string | null,
                      createdAt: string, updatedAt: string }
-Participant      = { name: string, mode: "pc" | "npc" | "absent" | "gm" }
+Participant      = { name: string, mode: "pc" | "npc" | "absent" | "gm",
+                     origin?: "bundled" | "vault" | "created" | "converted",
+                     characterId?: string, sheet?: CharacterSheetCopy }
+CharacterSheetCopy = { name: string, note?: string, economy?: string,
+                     skills?: string, traits?: string, memo?: string,
+                     origin?: string, characterId?: string }
+CharacterCandidate = { id: string, name: string, note?: string, economy?: string,
+                     origin: "original" | "converted" | "sample" | "created",
+                     source?: string, voiceProfile?: string,
+                     sheet?: CharacterSheetCopy, createdAt: string, updatedAt: string }
+RepositorySettings = { kind: "inspace" | "drive", location?: string,
+                     lastSyncedAt: string | null,
+                     counts: { scenarios: int, characters: int, sessions: int } }
+RepositorySyncRequest = { requestedAt: string }
+CharacterImportRequest = { sourceText: string, requestedAt: string }
+SessionExportRequest = { requestedAt: string }
+SessionExportState = { status: "none" | "pending" | "saved",
+                     savedPath?: string, savedAt?: string }
 Choice           = { label: string, note?: string }
 CharacterSheet   = { pcName: string, economy?: string, condition?: string, mental?: string,
                      skills: { name: string, value: number }[],
@@ -49,7 +66,9 @@ GmStatus         = { stage: GmStage, current: int | null, total: int | null,
                      startedAt: string, updatedAt: string }
 ```
 
-- `Participant.mode` は、PC本人は `pc`、他の候補は `npc`（NPCで参加）／`absent`（登場しない）／`gm`（GMにおまかせ）のいずれかです。
+- `Participant.mode` は、PC本人は `pc`、他の候補は `npc`（NPCで参加）／`absent`（登場しない）／`gm`（GMにおまかせ）のいずれかです。同梱キャラクターも `absent` にでき、その場合は登場させません。
+- `Participant.sheet` は開始時点で固定した追加キャラクターのシート写しです。保管庫の後の編集は進行中セッションの写しに影響しません。候補一覧・開始準備に出すのは名前・一言・出自までで、シート本文とGM用節は画面に出しません。
+- `CharacterCandidate.sheet` は保管庫側のシート本体です。`listcharacters` の戻り値に含めても構いませんが、画面の候補表示には出しません。
 - `CharacterSheet.skills[].value` はレベル／補正の数値です。未登録のスキル・特徴は空配列とし、架空の値で埋めません。画面では空配列を「未登録」と表示します。
 - 添付実体の受け渡し：表紙・音声・画像の実体（base64）は、どのアクションの戻り値にも含めません。代わりに、プラットフォームの添付配信URLを追加フィールドで返します。`Scenario.coverUrl`（表紙）、`LogEntry.audioUrl`（読み上げ音声）、`LogEntry.images[]` 各要素の `url`（場面画像）です。添付が無い場合は、そのフィールドを省略するか `null` にするか、どちらでも構いません。消費側（画面・GM）は省略と `null` の両方を「添付無し」として扱ってください。有無の判定用に `hasCover`／`hasAudio` も残します（URLの有無と一致させること）。
 - `GmStatus` はGMの作業状態表示専用です。段階（enum）と件数（`current`／`total`）だけを持ち、自由文の項目は持ちません。シナリオ資料のファイル名、未登場NPC名、秘匿内容を入れる場所を仕様上作らないためです。画面表示文は段階から決まります（`queued`=「GMを起動しています」、 `reading`=「資料を確認しています」、 `organizing`=「状態を整理しています」、 `composing`=「場面を作成しています」、 `synthesizing`=「音声を合成しています」、 `imaging`=「画像を準備しています」、 `finishing`=「仕上げています」）。
@@ -62,6 +81,7 @@ GmStatus         = { stage: GmStage, current: int | null, total: int | null,
   - `SessionState = { scenarioId, scenarioTitle, pcName, allNpc?: boolean, participants: Participant[], sceneTitle?, timeLabel?, economy?, condition?, mental?, notes?, processes: ProcessState[], visibleProcesses: string[], choices: Choice[], characterSheet: CharacterSheet | null, startedAt }`
   - セッション未開始なら `session` は `null`、`entries` は空配列です。
   - `ImportRequest = { location: string, requestedAt: string }`。取込依頼が無ければ `null` です。
+  - `SessionState.participants` には参加者と「登場しない」人の両方を含め、`mode` で区別します。追加キャラクターには開始時点で固定した `sheet` 写しが付きます。
   - `gmStatus` はGM対応待ちの間だけ非nullです。`startedAt` は対応待ちになったプレイヤー操作の時刻（経過時間表示の起点）、`updatedAt` は最後に段階が更新された時刻（「最終更新 ○分前」表示の起点）です。
   - `voiceSynthesisEnabled` はサーバー側の音声合成設定です（既定 `true`）。GMは合成前に必ずこれを確認します。端末ごとの再生ON/OFFとは別物で、そちらはサーバーに保存しません（後述「音声設定の分離」）。
 - エラー：なし（未開始でもエラーにしない）。
@@ -73,7 +93,7 @@ GM応答1回分を1件のエントリーとして追加します。描写とNPC�
   - `text`（必須、1〜4000字）
   - `speaker`（任意、最大40字）
   - `voiceProfile`（任意）：`"gm" | "male" | "female" | "elder" | "none"`（既定 `"gm"`）
-  - `audioBase64`（任意）：区間結合済みの読み上げMP3（base64）。ブロック内に表示・再生されます。自動再生できるかどうかは環境によります（voice-synthesis.md参照）。`voiceSynthesisEnabled` が `false` のときは合成自体を行わず、`audioBase64` を省略して本文だけをすぐ送ります。
+  - `audioBase64`（任意）：区間結合済みの読み上げMP3（base64）。合成するテキストは、表示用本文を `preparespeechtext` で変換した結果（台詞行の話者名ラベルを含まない）だけを使います。ブロック内に表示・再生されます。自動再生できるかどうかは環境によります（voice-synthesis.md参照）。`voiceSynthesisEnabled` が `false` のときは合成自体を行わず、`audioBase64` を省略して本文だけをすぐ送ります。
   - `images`（任意、最大4枚）：各要素は `{ base64: string（必須）, alt?: string, contentType: "image/png" | "image/jpeg" | "image/webp"（必須） }`
 - 戻り値：`{ ok: true, entry: LogEntry }`
 - エラー：`no_session`（未開始）、`invalid_argument`（kind不正、text空・長すぎ、画像5枚以上、contentType不正など）。
@@ -154,17 +174,16 @@ GMの作業状態（段階表示）を更新します。GMタスクが節目ご�
 - エラー：なし。
 
 ### `startsession`
-シナリオとPCを選んで開始します。ログを空にし、工程テンプレートと初期状態をセットし、GM対応待ちとしてGMタスクを即時起動します。進行中セッションがある場合の開始確認は画面側の責務で、別シナリオの開始でも、同じシナリオの再開始でも、確認ダイアログを出します。このアクション自体は確認なしに常に上書き開始します。
+シナリオとPCを選んで開始します。ログを空にし、工程テンプレートと初期状態をセットし、GM対応待ちとしてGMタスクを即時起動します。進行中セッションがある場合の開始確認は画面側の責務で、別シナリオの開始でも、同じシナリオの再開始でも、確認ダイアログを出します。このアクション自体は確認なしに常に上書き開始します。開始ログのシステム行とGM指示では、参加者と「登場しない」人を分けて記録します。人数がシナリオの最大人数を超えても開始は止めません（警告は画面側の責務で、実際に参加する人数で数えます）。
 - 引数：
   - `scenarioId`（必須）：登録済みシナリオのid
-  - `pcName`（条件付き必須）：PC候補の名前。シナリオの `pcs` に無い名前はエラーにします。
+  - `pcName`（条件付き必須）：PCの名前。同梱PC候補の名前か、追加キャラクターの名前（その場合は `pcSheet` か、participants側の `characterId`／`sheet` でシート写しを渡すこと）を受け付けます。どちらにも当てはまらない名前はエラーにします。
     `allNpc: true` の場合は不要です。`pcName` も `allNpc` も無い開始はエラーにします。
-  - `allNpc`（任意、既定false）：全員NPC（観客として見守る）で開始するか。trueの場合、
-    PC候補は全員NPC参加として記録され、開始時のシステム行に
-    「全員NPC（プレイヤーは観客兼演出）」と明記します。
-  - `participants`（任意）：他の候補の参加希望。`{ name: string, mode: "npc" | "absent" | "gm" }[]`。省略した候補は、人数上限2以上なら `"gm"`（GMにおまかせ）、1人用シナリオでは `"absent"` として記録します。PC本人の分は含めず、戻り値では `mode: "pc"` として先頭に含めます。
-- 戻り値：`{ ok: true, session: SessionState, spawned: boolean }`
-- エラー：`not_found`（scenarioIdが無い）、`invalid_argument`（pcNameが候補に無い、participantsに候補外の名前や重複があるなど）。
+  - `pcSheet`（任意）：追加キャラクターをPCにする場合のシート写し（`CharacterSheetCopy`）。`characterId` があれば保管庫から写し、明示された項目で上書きします。
+  - `allNpc`（任意、既定false）：全員NPC（観客として見守る）で開始するか。trueの場合も participants で各メンバーの参加希望を指定でき、指定が無ければ同梱候補は全員NPC参加として記録します。開始時のシステム行に「全員NPC（プレイヤーは観客兼演出）」と明記します。
+  - `participants`（任意）：同梱候補と追加キャラクターの参加希望。`{ name: string, mode: "npc" | "absent" | "gm", origin?: string, characterId?: string, sheet?: CharacterSheetCopy }[]`。同梱キャラクターを `absent` にして外すこと、同梱を全員外して追加キャラクターだけで開始することができ、全員NPC開始でも同じ指定ができます。`characterId` があれば保管庫からシートを写して固定し、`sheet` があればそれを写しとして固定します（両方ある場合は `sheet` を正とします）。省略した同梱候補は、人数上限2以上なら `"gm"`（GMにおまかせ）、1人用シナリオでは `"absent"` として記録します。PC本人の分は含めず、戻り値では `mode: "pc"` として先頭に含めます。名前だけの既存呼び出し（追加キャラクター無し）はそのまま通ります。
+- 戻り値：`{ ok: true, session: SessionState, spawned: boolean }`（`session.participants` に参加者と登場しない人の区別と、固定したシート写しを含みます）
+- エラー：`not_found`（scenarioId、または `characterId` の保管庫キャラクターが無い）、`invalid_argument`（pcNameが候補にも追加キャラクターにも無い、participantsに重複がある、全員が `absent` で参加者がいないなど）。
 
 ### `resetsession`
 初期化します。ログと状態を消してシナリオ選択に戻します（追加シナリオと取込依頼は消えません）。
@@ -186,7 +205,7 @@ GMの作業状態（段階表示）を更新します。GMタスクが節目ご�
 
 ### `setparticipants`
 参加希望の変更です。変更はシステム行としてログにも残り、GM対応待ちとしてGMタスクを即時起動します。
-- 引数：`{ participants: { name: string, mode: "npc" | "absent" | "gm" }[]（必須、1件以上） }`。渡した候補だけが変わり、PC本人は変更できません。
+- 引数：`{ participants: { name: string, mode: "npc" | "absent" | "gm", characterId?: string, sheet?: CharacterSheetCopy }[]（必須、1件以上） }`。渡した候補だけが変わり、PC本人は変更できません。追加キャラクターを新たに加える場合は `characterId` か `sheet` でシート写しを渡し、その時点で固定します。
 - 戻り値：`{ ok: true, participants: Participant[], spawned: boolean }`（変更後の全員分）
 - エラー：`no_session`、`invalid_argument`（候補外の名前、PC本人の変更など）。
 
@@ -239,3 +258,59 @@ GMの作業状態（段階表示）を更新します。GMタスクが節目ご�
 - タスク起動時の完了条件：GMタスクを起動するときは `gmdone` を、取込タスクを起動するときは `cancelscenarioimport` を完了条件として付けます（プラットフォームの `expectsAction` 等、相当する仕組みを使います）。資料不足で進行を止める場合もGMは最後に `gmdone` を呼びます。取込が失敗・中止した場合も、理由を報告したうえで `cancelscenarioimport` を呼んで依頼表示を消します。
 - 対応待ちの間は画面にGM作業状態を表示し、選択肢を無効化します。表示は段階文（例：「音声を合成しています（2/4区間）」）＋経過時間（`startedAt` から）で、段階の更新が止まっている場合は「最終更新 ○分前」（`updatedAt` から）も添えます。プレイヤー操作を記録した時点でサーバーが `gmStatus` を `stage: "queued"` で作るため、GMタスク起動前でも表示が始まります。
 - 秘匿はスペースのDBに入れません。GMが見せてよい行だけを送ります。
+
+## 管理場所・キャラクター保管庫・記録保存
+
+役割分担と画面・形式の仕様は build-instructions.md の「セッション管理場所とキャラクター保管庫」節を正とします。本節はアクションの形だけを定めます。依頼系アクション（読み込み・コンバート・記録保存）は依頼を保存してミューズを自動起動し、起動メッセージにはGM指示文ではなく本節の要点を含む専用メッセージを使います。依頼中に再度呼ばれたら新しい依頼で上書きし、タスクを再度起動します（受け側は二重処理しないよう現在の状態を確認してから進めます）。
+
+### `listcharacters` / `addcharacter` / `updatecharacter` / `deletecharacter`
+キャラクター保管庫の一覧・登録・編集・削除です。候補表示は名前・一言・出自のみで、シート本文は画面に出しません。保管庫の編集・削除は進行中セッションの写しに影響しません。会話経由の登録も `addcharacter` に寄せます。
+- `listcharacters` 引数：`{}`。戻り値：`{ ok: true, characters: CharacterCandidate[] }`（0件なら空配列）。
+- `addcharacter` 引数：`{ id?: string, name: string（必須）, note?: string, economy?: string, origin?: "original" | "converted" | "sample" | "created", source?: string, voiceProfile?: string, sheet?: CharacterSheetCopy }`。`id` の文字規則はシナリオidと同じで、省略時は自動採番します。既存idと重複したら `duplicate_id` エラーです。
+  - 戻り値：`{ ok: true, character: CharacterCandidate }`
+- `updatecharacter` 引数：`{ id: string（必須）, name?, note?, economy?, origin?, source?, voiceProfile?, sheet? }`。渡した項目だけが変わります。
+  - 戻り値：`{ ok: true, character: CharacterCandidate }`。エラー：`not_found`、`invalid_argument`。
+- `deletecharacter` 引数：`{ id: string（必須） }`。削除前の確認は画面側の責務です。
+  - 戻り値：`{ ok: true, deletedId: string }`。エラー：`not_found`。
+
+### `getrepository` / `setrepository`
+管理場所の指定と各種依頼・記録保存の状態の読み書きです。設定はスペース単位で保持し、セッションのリセットでは消えません。
+- `getrepository` 引数：`{}`。戻り値：`{ ok: true, repository: RepositorySettings, syncRequest: RepositorySyncRequest | null, characterImportRequest: CharacterImportRequest | null, sessionExport: SessionExportState }`。
+- `setrepository` 引数：`{ kind: "inspace" | "drive"（必須）, location?: string }`。`kind: "drive"` の場合は場所（パス・フォルダID・リンクのいずれか）が必須で、空白のみはエラーです。`kind: "inspace"` では `location` を省略して構いません。
+  - 戻り値：`{ ok: true, repository: RepositorySettings }`（最終読み込み日時と件数は保持されます）。
+
+### `requestrepositorysync` / `cancelrepositorysync` / `completerepositorysync`
+管理場所からの読み込み依頼です。読み込みは追加・更新のみで自動削除なし、本文・秘匿・シート本文は目録・候補へ写しません（build-instructions.md参照）。
+- `requestrepositorysync` 引数：`{}`（対象はシナリオ目録とキャラクター候補の両方）。依頼を保存してミューズを自動起動します。管理場所がスペース内のみの場合は `invalid_argument` エラーにします。
+  - 戻り値：`{ ok: true, syncRequest: RepositorySyncRequest, spawned: boolean }`
+- `cancelrepositorysync` 引数：`{}`。読み込みの中止・失敗時にもミューズが呼んで依頼表示を消します。
+  - 戻り値：`{ ok: true, cancelled: boolean }`（依頼が無ければ `cancelled: false` で成功）
+- `completerepositorysync` 引数：`{ counts: { scenarios: int, characters: int, sessions: int }（必須） }`。最終読み込み日時をサーバー時刻で更新し、件数を記録して依頼表示を消します。
+  - 戻り値：`{ ok: true, repository: RepositorySettings }`
+- タスク起動時の完了条件は `completerepositorysync` とし、失敗・中止時は理由を報告したうえで `cancelrepositorysync` を呼びます。
+
+### `requestcharacterimport` / `cancelcharacterimport`
+コンバート依頼です。元のキャラクターシートの貼り付けを受けてミューズを自動起動し、ミューズがベーシックルール用への変換案を提示します。登録はユーザーの確認・修正を経てから `addcharacter` で行い（管理場所があれば `characters/` へも置く）、確認前に登録しません。
+- `requestcharacterimport` 引数：`{ sourceText: string（必須、1〜20000字） }`。依頼を保存してミューズを自動起動します。
+  - 戻り値：`{ ok: true, characterImportRequest: CharacterImportRequest, spawned: boolean }`
+- `cancelcharacterimport` 引数：`{}`。登録完了・中止・失敗時にも呼んで依頼表示を消します。
+  - 戻り値：`{ ok: true, cancelled: boolean }`
+
+### `requestsessionexport` / `cancelsessionexport` / `completesessionexport`
+セッション記録の管理場所保存です。セッション画面・終了確認・ログ保存ダイアログの「管理場所へ保存する」から呼ばれます。ミューズが記録.md／session.json／持ち越し.mdを作り、管理場所の `sessions/` へ新しい記録フォルダとして保存します（上書きしません）。
+- `requestsessionexport` 引数：`{}`。依頼を保存してミューズを自動起動し、保存状態を `pending` にします。セッション未開始・ログ0件の場合は `no_session` エラー、管理場所がスペース内のみの場合は `invalid_argument` エラーにします。
+  - 戻り値：`{ ok: true, sessionExport: SessionExportState, spawned: boolean }`
+- `cancelsessionexport` 引数：`{}`。中止・失敗時にも呼んで依頼表示を消し、保存状態を `none` に戻します（保存済みの記録自体は消しません）。
+  - 戻り値：`{ ok: true, cancelled: boolean, sessionExport: SessionExportState }`
+- `completesessionexport` 引数：`{ savedPath: string（必須） }`。保存先を記録し、保存状態を `saved` にして依頼表示を消します。
+  - 戻り値：`{ ok: true, sessionExport: SessionExportState }`
+- タスク起動時の完了条件は `completesessionexport` とし、失敗・中止時は理由を報告したうえで `cancelsessionexport` を呼びます。
+
+### `preparespeechtext`
+表示用本文を音声合成用テキストへ変換します。読み取り専用で、セッション状態・ログへの書き込みはありません。GMは合成前に必ずこれを使い、返ってきた区間だけを合成します。
+- 引数：`{ text: string（必須、1〜4000字）, speakers?: string[] }`。`speakers` は登場人物名の一覧（任意）で、台詞行の話者名判定を助けます。指定が無くても行頭の「名前「…」」形は話者名として扱います。
+- 変換規則：
+  - 「名前「セリフ」」「名前：「セリフ」」「名前『セリフ』」「名前：セリフ（鉤括弧なし）」の行から、話者名ラベルと区切り・外側の鉤括弧を取り除き、セリフ本体だけを残します。入れ子の『…』を含む台詞、複数行にわたる台詞、台詞の後の地の文も正しく分離します。
+  - 地の文、見出し（例：【第1コマ：…】）、「彼は言った「行くぞ」。」のような文中の台詞、「GM：「…」」は従来どおりそのまま返します。
+- 戻り値：`{ ok: true, speechText: string, segments: { speaker: string | null, text: string }[] }`。`segments[].speaker` は声割り当て用で、読み上げません。`speechText` は区間を連結した合成用テキストです。
+- エラー：`invalid_argument`（text空・長すぎ、未知の項目）。
